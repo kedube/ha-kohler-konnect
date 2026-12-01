@@ -13,6 +13,8 @@ are the bare version — `1.0`, never `v1.0`.
 
 ## Unreleased
 
+## 2.08 — 2026-12-01
+
 **Fixed**
 
 - **Nothing sent from Home Assistant opens a zone above its Max Temperature.** Every valve
