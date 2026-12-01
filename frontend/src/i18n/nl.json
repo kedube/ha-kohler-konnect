@@ -95,6 +95,7 @@
   "faucet.leak": "Kohler heeft een lek bij deze kraan gemeld.",
   "faucet.clear_leak": "Wissen",
   "faucet.last_dispensed": "Laatst {amount} gedoseerd",
+  "faucet.water_disabled": "De schakelaar ‘Water’ van de kraan is uitgeschakeld in Home Assistant. Schakel hem in om het water hier aan en uit te zetten.",
   "settings.title": "Instellingen",
   "settings.locked_running": "Instellingen kunnen niet worden gewijzigd zolang er water loopt.",
   "settings.defaults": "Standaardinstellingen",

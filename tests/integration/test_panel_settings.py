@@ -188,6 +188,34 @@ async def test_a_bath_fill_preset_is_known_and_its_fill_shown_on_a_tub_filler(
     assert (state.state, state.attributes["fill_litres"]) == ("on", 37.5)
 
 
+async def test_a_bath_fill_sensor_outlives_a_setup_that_could_not_read_the_outlets(
+    hass: HomeAssistant, shower_entry: MockConfigEntry, kohler: ShowerKohler
+) -> None:
+    """Kept, unavailable, rather than left "no longer provided" until the next reload."""
+    filling = er.async_get(hass).async_get_or_create(
+        "binary_sensor",
+        DOMAIN,
+        f"{LEFT}_bath_filling",
+        config_entry=shower_entry,
+        suggested_object_id="anthem_valve_bath_filling",
+    )
+    outlets = kohler.valve_settings[LEFT]["setting"]["valveSettings"][0][
+        "outletConfigurations"
+    ]
+    outlets[2]["outLetType"] = "21"
+    # Every settings read fails, until the queue is cleared.
+    settings = f"/gcsadvancestate/{LEFT}"
+    kohler.fail_api(settings, *[(500, {"message": "oops"})] * 20)
+    coordinator = await start(hass, shower_entry)
+
+    assert hass.states.get(filling.entity_id).state == "unavailable"
+    kohler.api_queue[settings].clear()
+    await coordinator.valves[0].async_seed()
+    coordinator.async_refresh_entities()
+    await hass.async_block_till_done()
+    assert hass.states.get(filling.entity_id).state == "off"
+
+
 async def test_no_bath_fill_sensor_without_a_tub_filler(
     hass: HomeAssistant, shower_entry: MockConfigEntry, kohler: ShowerKohler
 ) -> None:

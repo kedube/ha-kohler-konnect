@@ -95,6 +95,7 @@
   "faucet.leak": "Kohler zgłosił wyciek przy tym kranie.",
   "faucet.clear_leak": "Wyczyść",
   "faucet.last_dispensed": "Ostatnio nalano {amount}",
+  "faucet.water_disabled": "Przełącznik „Woda” kranu jest wyłączony w Home Assistant. Włącz go, aby odkręcać i zakręcać wodę stąd.",
   "settings.title": "Ustawienia",
   "settings.locked_running": "Nie można zmieniać ustawień, gdy płynie woda.",
   "settings.defaults": "Ustawienia domyślne",

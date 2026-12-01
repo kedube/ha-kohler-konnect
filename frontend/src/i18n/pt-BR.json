@@ -95,6 +95,7 @@
   "faucet.leak": "A Kohler informou um vazamento nesta torneira.",
   "faucet.clear_leak": "Limpar",
   "faucet.last_dispensed": "Última dosagem: {amount}",
+  "faucet.water_disabled": "O interruptor Água da torneira está desativado no Home Assistant. Ative-o para abrir e fechar a água por aqui.",
   "settings.title": "Configurações",
   "settings.locked_running": "As configurações não podem ser alteradas enquanto a água estiver aberta.",
   "settings.defaults": "Configurações padrão",

@@ -119,3 +119,60 @@ def test_an_account_reads_one_period_at_a_time() -> None:
 
     assert asyncio.run(scenario()) == ["a", "c"]
     assert started == ["a", "c", "b"]
+
+
+def _daily(*days: tuple[str, float]) -> dict[str, Any]:
+    """A valve's daily usage read: litres per day, ten minutes and one use each."""
+    return {
+        "gcsUsageDataDetailsList": [
+            {
+                "intervalKey": day,
+                "volume": litres,
+                "onDuration": 600,
+                "numberOfTimesValveSwitchedOn": 1,
+            }
+            for day, litres in days
+        ]
+    }
+
+
+# Tonight's shower, which Kohler files under its UTC date: already tomorrow.
+_TONIGHT = _daily(("2026-11-30", 10.0), ("2026-12-01", 40.0))
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [
+        # November, on its last day.
+        (date(2026, 11, 1), date(2026, 11, 30)),
+        # A Monday week ending today.
+        (date(2026, 11, 24), date(2026, 11, 30)),
+        # A Sunday week that runs on past today.
+        (date(2026, 11, 29), date(2026, 12, 5)),
+    ],
+)
+def test_water_filed_under_tomorrow_is_todays_on_a_periods_last_day(
+    start: date, end: date
+) -> None:
+    today = date(2026, 11, 30)
+    buckets = history._day_buckets(start, end, today, _TONIGHT, True)
+    rows = {row["key"]: row for row in buckets.rows}
+    assert rows["2026-11-30"] == {
+        "key": "2026-11-30",
+        "volume": 50.0,
+        "minutes": 20.0,
+        "uses": 2,
+    }
+    # Counted once: in today, and not again under its own date.
+    assert buckets.litres == 50.0
+    assert rows.get("2026-12-01", {"volume": None})["volume"] is None
+
+
+def test_a_finished_period_leaves_the_next_days_water_to_it() -> None:
+    november = history._day_buckets(
+        date(2026, 11, 1), date(2026, 11, 30), date(2026, 12, 1), _TONIGHT, True
+    )
+    december = history._day_buckets(
+        date(2026, 12, 1), date(2026, 12, 31), date(2026, 12, 1), _TONIGHT, True
+    )
+    assert (november.litres, december.litres) == (10.0, 40.0)

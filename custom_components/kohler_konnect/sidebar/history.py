@@ -181,16 +181,19 @@ def _day_buckets(
     """Each day of a week or month, summed as the usage sensors sum Kohler's buckets.
 
     Water dated after today is today's: some accounts' days are filed by UTC date, which in
-    a US evening is already tomorrow.
+    a US evening is already tomorrow. It is moved to today before the period is checked, so
+    a period that ends today keeps it.
     """
     litres: dict[date, float] = {}
     seconds: dict[date, float] = {}
     uses: dict[date, int] = {}
     for entry in usage_series(daily):
         day = _usage_bucket_date(entry.get("intervalKey"))
-        if day is None or not start <= day <= end:
+        if day is None:
             continue
         day = min(day, today)
+        if not start <= day <= end:
+            continue
         litres[day] = litres.get(day, 0.0) + (_finite(entry.get("volume")) or 0.0)
         seconds[day] = seconds.get(day, 0.0) + (_finite(entry.get("onDuration")) or 0.0)
         count = _switch_ons(entry)
@@ -309,8 +312,11 @@ async def async_usage_history(
                 return await target.client.async_get_usage(
                     ref.kohler_id,
                     from_date=start.isoformat(),
-                    # Tomorrow at the latest, for a day already filed under its UTC date.
-                    to_date=min(end, today + timedelta(days=1)).isoformat(),
+                    # Through tomorrow when the period reaches today, for a day already
+                    # filed under its UTC date.
+                    to_date=(
+                        end if end < today else today + timedelta(days=1)
+                    ).isoformat(),
                     interval=interval,
                     product=_usage_product(ref),
                 )

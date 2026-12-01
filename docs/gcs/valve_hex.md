@@ -145,7 +145,10 @@ result → 0190C805
 
 The easiest way to get a valid word in practice is the workflow the `send_valve_hex` service
 docs describe: set the shower up with the normal outlet switches and temperature controls,
-then copy the resulting code off the `Hex` diagnostic sensor.
+then copy the resulting code off the `Hex` diagnostic sensor. The sensor shows the word as
+the valve reports it, so `send_valve_hex` clears the read-only at-temperature (`0x04`) and
+at-flow (`0x08`) bits of byte 0 before sending. Byte 3's `0x80` is sent as given: read, it is
+`errorFlag`; sent, it is `skipWarmUp`.
 
 ## Outlet inventory reference
 

@@ -13,6 +13,85 @@ are the bare version — `1.0`, never `v1.0`.
 
 ## Unreleased
 
+**Fixed**
+
+- **Nothing sent from Home Assistant opens a zone above its Max Temperature.** Every valve
+  command now goes through one check against each zone's scald limit:
+  - `Shower on` refuses a default shower saved before the limit was lowered, and says so.
+    The Konnect app updates it when you change its default temperature; Home Assistant's
+    `Default Temperature` doesn't.
+  - A favorite saved hotter than the current limit is refused.
+  - Lowering Max Temperature while water runs takes effect with the next outlet,
+    temperature or flow change, which sends the shower at the new limit. So does the
+    resume after a warm-up (`custom_shower`'s *No pausing warm-up*).
+  - A fractional °F temperature can no longer land a tenth of a degree over the limit.
+  - A stop is never refused for the temperature it carries.
+- **A zone keeps to the lowest Max Temperature among its outlets.** If a change reached only
+  some outlets, the others' higher limit no longer applies, and `Max Temperature` shows the
+  lower one.
+- **A lowered Max Temperature can't be put back by the valve's late echo.** An announcement
+  arriving while a change was still being written to the outlets could restore the old
+  limit, which the next outlet setting then sent back to the valve.
+- **`Max Temperature` on a Celsius account no longer reads above its own maximum.** A 47.7 °C
+  limit shows 47, as the `Temperature` slider tops out, and `out_of_range` is no longer set
+  for a setpoint exactly at the limit.
+- **`custom_shower` refuses a flow below a zone's minimum,** as its Flow number does, rather
+  than sending it and keeping it as the zone's flow.
+- **`send_valve_hex`:**
+  - A Zone 2 code of all zeroes, in its 16-character form, is treated as blank instead of
+    making the valve ignore the whole command.
+  - The at-temperature and at-flow bits a code copied from the `Hex` sensor carries are
+    cleared before sending.
+  - Bad input is reported as an input error.
+- **Time left on a shower isn't made up after a restart or reconnect.** A zone already
+  running when Home Assistant first sees it is no longer timed from that moment; it reads
+  unknown until it next starts.
+- **Turning Flow Control on or off keeps each touch panel's other notification settings.**
+  It wrote the first panel's to every panel.
+- **A touch-panel setting changed just before a reconnect or a manual refresh is kept**
+  rather than read back from Kohler's lagging copy.
+- **A manual refresh waits for a reconnect's catch-up read** instead of reading alongside
+  it, which could leave the older reply in place.
+- **A slow Kohler sign-in during a reload no longer asks you to sign in again.** Reloading
+  waited 10 s for a token refresh in flight, which can take 30 s; it now waits that long.
+- **A sign-in page that isn't valid text** shows "cannot connect" instead of an unknown
+  error.
+- **`Bath Filling` no longer goes missing** after a restart where the valve's outlet records
+  couldn't be read; it shows unavailable until they are.
+- **Diagnostics leave out the names an owner gave a Smart Fan, toilet, EvoCycle or Ice
+  Bath, or a profile on it.**
+- **EvoCycle: an ozone clean can't start while someone is showering after a missed
+  update.** Starting a shower or a clean now checks the shower's state with Kohler first,
+  as well as the last update, and refuses if either shows a conflict or the check fails.
+  A Stop whose check fails reports it, instead of appearing to work without sending
+  anything.
+- **Faucets: Water Used Today includes this evening's water** on accounts where Kohler
+  files it under tomorrow's UTC date, as the shower valves already did.
+- **Faucets: Dispensing no longer turns off a few seconds into a pour** when instant
+  updates aren't working and Kohler's copy of the faucet's state still lags the command.
+- **Toilets: today's flush, wash and dryer counts include this evening's use** on accounts
+  where Kohler files it under tomorrow's UTC date, without counting it again tomorrow.
+- **Smart Fan, toilets, EvoCycle and Ice Bath are read again as soon as instant updates
+  drop,** instead of up to 15 minutes later.
+- **A reload while a read or command is in flight no longer asks you to sign in again.**
+- **Sidebar panel:**
+  - Anthem Plus: pressing Stop again on the running screen no longer restarts the shower,
+    and pressing Simple Start twice no longer stops it.
+  - Anthem valve: Resume restarts the shower the valve paused, at its temperature in your
+    account's unit, even one started elsewhere. A flow chosen before Start no longer
+    carries over to the next shower staged on the same screen.
+  - A setting open when water starts closes, so nothing can be saved mid-shower, including
+    after the scald warning.
+  - The Home screen's usage cards show This month and Today in the unit Home Assistant
+    displays, not always the Kohler account's.
+  - A faucet whose Water switch is disabled has Start, Stop and preset Start disabled,
+    with a note saying why, instead of a Stop that does nothing.
+  - A device screen open across a Home Assistant restart starts its live status once the
+    integration has loaded, without leaving the page.
+  - Account settings changed while a save is in progress are kept for the next Save.
+  - On the last day of a week or month, this evening's water, which Kohler files under
+    tomorrow's UTC date, counts toward today in the Water Usage chart.
+
 ## 2.07 — 2026-11-24
 
 **Documentation**

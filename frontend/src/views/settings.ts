@@ -64,6 +64,12 @@ export class KkpSettings extends DeviceView {
     this.renderRoot.querySelector<HTMLElement>(`[data-key="${role}"]`)?.focus();
   }
 
+  /** Whether a row's editor is on screen: still open, and not taken away by a lock. */
+  private async editorShowing(role: string): Promise<boolean> {
+    await this.updateComplete;
+    return this.renderRoot.querySelector(`[data-key="${role}"]`)?.getAttribute("aria-expanded") === "true";
+  }
+
   private async selectOption(role: string, option: string) {
     const entityId = this.entityId(role);
     if (!entityId) return;
@@ -84,7 +90,8 @@ export class KkpSettings extends DeviceView {
           confirmLabel: t("settings.scald_confirm"),
           destructive: true,
         });
-        if (!confirmed) return;
+        // Water may have started, locking the row, while the warning was up.
+        if (!confirmed || !(await this.editorShowing(role))) return;
       }
     }
     void this.closeEditor(role);
@@ -120,7 +127,8 @@ export class KkpSettings extends DeviceView {
     const entity = this.entity(role);
     if (!entity) return nothing;
     const options = Array.isArray(entity.attributes.options) ? (entity.attributes.options as string[]) : [];
-    const open = this.open === role;
+    // A lock that comes on with the editor open takes the editor away, so nothing is sent.
+    const open = this.open === role && !locked;
     return html`${row({
       label,
       value: stateLabel(this.hass, entity),
@@ -186,7 +194,7 @@ export class KkpSettings extends DeviceView {
     const entity = this.entity(role);
     if (!entity) return nothing;
     const value = numericState(entity);
-    const open = this.open === role;
+    const open = this.open === role && !locked;
     const isTemperature = role.includes("temperature");
     // Home Assistant shows the entity in its own unit system, which can differ from the
     // account's; values and edits use the entity's unit throughout.

@@ -95,6 +95,7 @@
   "faucet.leak": "Kohler har rapporterat en läcka vid den här kranen.",
   "faucet.clear_leak": "Rensa",
   "faucet.last_dispensed": "Tappade senast {amount}",
+  "faucet.water_disabled": "Kranens brytare ”Vatten” är inaktiverad i Home Assistant. Aktivera den för att sätta på och stänga av vattnet här.",
   "settings.title": "Inställningar",
   "settings.locked_running": "Inställningarna kan inte ändras medan vattnet rinner.",
   "settings.defaults": "Standardinställningar",

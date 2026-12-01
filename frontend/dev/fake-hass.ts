@@ -417,11 +417,11 @@ export class FakeHass {
           [`zone${zone}_outlet_${position}`]: true,
         });
       }
-      this.set(this.role(device, role), on ? "on" : "off");
-      const anyOn = Object.keys(device.descriptor.roles).some(
-        (r) => r.startsWith("outlet:") && this.states[this.role(device, r)].state === "on",
+      this.set(this.role(device, role), on ? "on" : "off", { assigned: on });
+      const anyAssigned = Object.keys(device.descriptor.roles).some(
+        (r) => r.startsWith("outlet:") && this.states[this.role(device, r)].attributes.assigned,
       );
-      if (!anyOn) this.stopValve(device);
+      if (!anyAssigned) this.stopValve(device);
       return;
     }
     if (role === "favorite" || role === "experience") {
@@ -456,7 +456,8 @@ export class FakeHass {
       const temperature = data[`zone${z.zone}_temperature`] ?? data.zone1_temperature;
       if (temperature !== undefined) this.set(this.role(device, `temperature:${z.zone}`), String(temperature));
       for (const o of z.outlets) {
-        this.set(this.role(device, `outlet:${z.zone}:${o.position}`), data[`zone${z.zone}_outlet_${o.position}`] ? "on" : "off");
+        const on = Boolean(data[`zone${z.zone}_outlet_${o.position}`]);
+        this.set(this.role(device, `outlet:${z.zone}:${o.position}`), on ? "on" : "off", { assigned: on });
       }
     }
     if (typeof data.flow === "number") this.set(this.role(device, "flow:1"), String(data.flow));
@@ -473,6 +474,10 @@ export class FakeHass {
     if (warmup !== "Off" && !scene && !resuming) {
       this.set(this.role(device, "status"), "Warming Up", { seconds_remaining: null });
       this.later(id, 6500, () => {
+        // Paused, the outlets read off and keep `assigned`, the shower Resume restarts.
+        for (const role of Object.keys(device.descriptor.roles)) {
+          if (role.startsWith("outlet:")) this.set(this.role(device, role), "off");
+        }
         this.set(this.role(device, "status"), "Paused", { seconds_remaining: null });
         this.set(this.role(device, "at_temperature"), "on");
       });
@@ -497,7 +502,7 @@ export class FakeHass {
   private stopValve(device: SimValve) {
     this.cancel(device.descriptor.id);
     for (const role of Object.keys(device.descriptor.roles)) {
-      if (role.startsWith("outlet:")) this.set(this.role(device, role), "off");
+      if (role.startsWith("outlet:")) this.set(this.role(device, role), "off", { assigned: false });
     }
     this.set(this.role(device, "shower"), "off");
     this.set(this.role(device, "status"), "Idle", { seconds_remaining: null, flowing_for_seconds: null });

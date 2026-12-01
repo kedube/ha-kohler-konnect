@@ -120,6 +120,17 @@ def test_the_control_panel_writes_every_record_whole() -> None:
     assert (on[0]["notification"], on[0]["defaultHomeScreen"]) == ("1", "1")
 
 
+def test_flow_control_keeps_each_panels_other_notification_bits() -> None:
+    panels = [record(notification="1"), record(ui="UI2", notification="3")]
+    on = control_panel_writes(panels, {}, second_valve=False, flow_control_on=True)
+    assert [w["notification"] for w in on] == ["5", "7"]
+    off = control_panel_writes(panels, {}, second_valve=False, flow_control_on=False)
+    assert [w["notification"] for w in off] == ["1", "3"]
+    # Untouched when Flow Control isn't what is being written.
+    plain = control_panel_writes(panels, {}, second_valve=False)
+    assert [w["notification"] for w in plain] == ["1", "3"]
+
+
 @pytest.mark.parametrize(
     "panel",
     [

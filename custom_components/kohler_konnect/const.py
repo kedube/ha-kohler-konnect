@@ -489,7 +489,8 @@ FAUCET_CONFIG_REFRESH_INTERVAL = timedelta(minutes=5)
 FAUCET_USAGE_REFRESH_INTERVAL = timedelta(minutes=30)
 FAUCET_USAGE_SETTLE = timedelta(minutes=2)
 # A dispense from Home Assistant counts as running until the faucet reports the water off,
-# once it has reported it on or this long after the command.
+# once it has reported it on or, for a stream message, this long after the command. A poll
+# waits longer before the water has shown as on: `faucet-state` can lag a command.
 DISPENSE_SETTLE = timedelta(seconds=3)
 # A dispense whose end is never reported counts as over after DISPENSE_MAX, or longer for
 # large amounts: the time to pour them at DISPENSE_SLOWEST_FLOW (litres per minute, well under

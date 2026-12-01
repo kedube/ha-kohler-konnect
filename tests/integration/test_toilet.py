@@ -14,6 +14,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -65,12 +66,12 @@ SETTINGS = {
 }
 
 
-def usage(interval: str) -> dict[str, Any]:
-    """A usage reply: today's bucket for `Day`, this month's for `Month`."""
+def usage(interval: str, day: str | None = None) -> dict[str, Any]:
+    """A usage reply: today's bucket for `Day`, or ``day``'s; this month's for `Month`."""
     today = dt_util.now().date()
     if interval == "Day":
         bucket = {
-            "intervalKey": today.isoformat(),
+            "intervalKey": day or today.isoformat(),
             "waterUsage": 12.0,
             "usageDuration": 300.0,
             "fullFlushCount": 3.0,
@@ -105,6 +106,8 @@ class ToiletKohler(FakeKohler):
         self.sent: list[tuple[str, str, dict[str, Any]]] = []
         #: Every usage read's query.
         self.usage_queries: list[dict[str, str]] = []
+        #: The date the day's bucket is filed under, when not today's.
+        self.usage_day: str | None = None
         #: Every stored default: the path segment, the part and the body.
         self.stored: list[tuple[str, str, dict[str, Any]]] = []
 
@@ -136,7 +139,8 @@ class ToiletKohler(FakeKohler):
                 f"/{segment}-usage/{device_id}"
             ):
                 self.usage_queries.append(dict(url.query))
-                return self._respond(method, url, (200, usage(url.query["Interval"])))
+                body = usage(url.query["Interval"], self.usage_day)
+                return self._respond(method, url, (200, body))
             if method.lower() == "post" and f"/commands/{segment}/" in path:
                 self.sent.append((segment, path.rsplit("/", 1)[-1], data))
                 return self._respond(method, url, (200, {"correlationId": "c"}))
@@ -540,6 +544,40 @@ async def test_a_toilet_counts_its_day_and_charts_its_water(
     today = dt_util.now().date().isoformat()
     bucket = next(b for b in reply["result"]["buckets"] if b["key"] == today)
     assert bucket["volume"] == 12.0
+
+
+async def test_the_day_s_counts_read_tomorrow_s_utc_bucket_in_the_evening(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    kohler: ToiletKohler,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """9 pm in New York is already tomorrow in UTC, where some accounts file the evening's
+    use. The counts read it there, as the water totals do, and after midnight leave out
+    what yesterday already counted, across a reload too."""
+    await hass.config.async_set_time_zone("America/New_York")
+    freezer.move_to("2026-10-15T21:00:00-04:00")
+    kohler.water_units = "Metric"
+    kohler.usage_day = "2026-10-16"
+    await setup(hass, config_entry)
+
+    flushes = hass.states.get("sensor.primary_flushes_today")
+    assert (flushes.state, flushes.attributes["full"], flushes.attributes["eco"]) == (
+        "5",
+        3,
+        2,
+    )
+    assert hass.states.get("sensor.primary_dryer_runs_today").state == "1"
+    assert hass.states.get("sensor.primary_water_used_today").state == "12.0"
+
+    # Local midnight: a new period, and the same bucket, now today's own.
+    freezer.move_to("2026-10-16T00:00:01-04:00")
+    assert await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    flushes = hass.states.get("sensor.primary_flushes_today")
+    assert (flushes.state, flushes.attributes["counted_yesterday"]) == ("0", 5)
+    assert hass.states.get("sensor.primary_dryer_runs_today").state == "0"
+    assert hass.states.get("sensor.primary_water_used_today").state == "0.0"
 
 
 def dial(body: dict[str, Any]) -> dict[str, Any]:

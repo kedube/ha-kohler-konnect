@@ -1,8 +1,9 @@
 """Faucet guards against amounts, readings and replies that must not be acted on.
 
 A dispense amount that is not a number, a poll read before a dispense, a configuration of
-the wrong shape, an unusable leak time and a dispense answered after unload. Each test
-here failed on the code before its fix, unless its docstring says it guards the fix itself.
+the wrong shape, an unusable leak time, a dispense answered after unload, and a sign-in
+rejected after unload. Each test here failed on the code before its fix, unless its
+docstring says it guards the fix itself.
 """
 
 from __future__ import annotations
@@ -16,7 +17,12 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant, State
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    HomeAssistantError,
+    ServiceValidationError,
+)
+from homeassistant.helpers.update_coordinator import UpdateFailed
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
@@ -28,10 +34,12 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import (
 )
 
 from custom_components.kohler_konnect.const import (
+    DOMAIN,
     FAUCET_CONFIG_REFRESH_INTERVAL,
     FAUCET_SCAN_INTERVAL_IDLE,
 )
 from custom_components.kohler_konnect.faucet.coordinator import leak_time
+from custom_components.kohler_konnect.konnect import AuthError
 
 from .conftest import FakeKohler, faucet
 
@@ -300,3 +308,44 @@ async def test_a_dispense_answered_before_unload_is_followed(
     assert coordinator.is_dispensing()
     assert set(coordinator._dispense_timers) == {"dispense"}
     assert coordinator.last_dispense_liters == 0.25
+
+
+# --------------------------------------------------------------------------- #
+# A sign-in rejected after unload
+# --------------------------------------------------------------------------- #
+async def _rejected(*_: Any) -> None:
+    raise AuthError("AADB2C90080: The provided grant has expired.")
+
+
+async def test_a_poll_out_across_an_unload_asks_nobody_to_sign_in(
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    kohler: HeldKohler,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its token may have been redeemed by the next setup already: no reason to ask the
+    owner to sign in, as the account's own sign-in failures after unload don't."""
+    coordinator = faucet(hass, setup_entry)
+    monkeypatch.setattr(coordinator.client, "async_get_faucet_state", _rejected)
+    with pytest.raises(ConfigEntryAuthFailed):
+        await coordinator._async_update_data()
+
+    assert await hass.config_entries.async_unload(setup_entry.entry_id)
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+
+
+async def test_a_command_out_across_an_unload_asks_nobody_to_sign_in(
+    hass: HomeAssistant, setup_entry: MockConfigEntry, kohler: HeldKohler
+) -> None:
+    coordinator = faucet(hass, setup_entry)
+
+    async def unloaded_then_rejected() -> None:
+        assert await hass.config_entries.async_unload(setup_entry.entry_id)
+        await _rejected()
+
+    with pytest.raises(HomeAssistantError) as err:
+        await coordinator._async_command(unloaded_then_rejected, starts_water=False)
+    assert err.value.translation_key == "auth_failed"
+    await hass.async_block_till_done()
+    assert hass.config_entries.flow.async_progress_by_handler(DOMAIN) == []

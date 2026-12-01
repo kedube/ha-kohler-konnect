@@ -60,6 +60,9 @@ _B2C_ERROR_CODE = re.compile(r"AADB2C\d+")
 #: which is not a `ClientError`.
 _UNREACHABLE = (aiohttp.ClientError, TimeoutError)
 
+#: Each sign-in and token request's own limit.
+REQUEST_TIMEOUT_SECONDS = 30
+
 #: OAuth error codes meaning "try later" (RFC 6749 §4.1.2.1), not "this grant is dead".
 _OUTAGE_ERRORS = frozenset({"temporarily_unavailable", "server_error"})
 
@@ -308,9 +311,11 @@ class KohlerAuth:
         }
         try:
             async with session.get(
-                B2C_AUTHORIZE_URL, params=params, timeout=aiohttp.ClientTimeout(30)
+                B2C_AUTHORIZE_URL,
+                params=params,
+                timeout=aiohttp.ClientTimeout(REQUEST_TIMEOUT_SECONDS),
             ) as resp:
-                body = await resp.text()
+                body = await resp.text(errors="replace")
                 referer = str(resp.url)
         except _UNREACHABLE as err:
             raise AuthUnavailable(f"Could not reach Kohler sign-in: {err!r}") from err
@@ -354,9 +359,9 @@ class KohlerAuth:
                     "X-Requested-With": "XMLHttpRequest",
                     "Referer": referer,
                 },
-                timeout=aiohttp.ClientTimeout(30),
+                timeout=aiohttp.ClientTimeout(REQUEST_TIMEOUT_SECONDS),
             ) as resp:
-                body = await resp.text()
+                body = await resp.text(errors="replace")
         except _UNREACHABLE as err:
             raise AuthUnavailable(f"Network error during sign-in: {err!r}") from err
 
@@ -394,11 +399,11 @@ class KohlerAuth:
                     "p": B2C_SIGNIN_POLICY,
                 },
                 allow_redirects=False,
-                timeout=aiohttp.ClientTimeout(30),
+                timeout=aiohttp.ClientTimeout(REQUEST_TIMEOUT_SECONDS),
             ) as resp:
                 location = resp.headers.get("Location", "")
                 if not location:
-                    _raise_for_b2c_error(await resp.text())
+                    _raise_for_b2c_error(await resp.text(errors="replace"))
                     raise AuthError("Kohler did not return a sign-in redirect.")
         except _UNREACHABLE as err:
             raise AuthUnavailable(f"Network error completing sign-in: {err!r}") from err
@@ -457,7 +462,7 @@ class KohlerAuth:
                 B2C_TOKEN_URL,
                 data=data,
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
-                timeout=aiohttp.ClientTimeout(30),
+                timeout=aiohttp.ClientTimeout(REQUEST_TIMEOUT_SECONDS),
             ) as resp:
                 status = resp.status
                 try:

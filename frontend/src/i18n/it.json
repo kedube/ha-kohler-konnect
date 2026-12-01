@@ -95,6 +95,7 @@
   "faucet.leak": "Kohler ha segnalato una perdita da questo rubinetto.",
   "faucet.clear_leak": "Cancella",
   "faucet.last_dispensed": "Ultima erogazione: {amount}",
+  "faucet.water_disabled": "L'interruttore «Acqua» del rubinetto è disattivato in Home Assistant. Attivalo per aprire e chiudere l'acqua da qui.",
   "settings.title": "Impostazioni",
   "settings.locked_running": "Le impostazioni non si possono modificare mentre l'acqua scorre.",
   "settings.defaults": "Impostazioni predefinite",

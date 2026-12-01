@@ -1383,6 +1383,30 @@ async def test_a_custom_shower_resumes_once_after_the_warmup_pauses_it(
     ] * 2
 
 
+async def test_a_custom_shower_resumes_within_a_limit_lowered_during_the_warmup(
+    hass: HomeAssistant, shower_entry: MockConfigEntry, kohler: ShowerKohler
+) -> None:
+    """The resume re-checks Max Temperature: it may have been lowered meanwhile."""
+    import dataclasses
+
+    coordinator = await start(hass, shower_entry)
+    valve = coordinator.valves[0]
+    await valve.async_custom_shower("01C2C801", "00000000", keep_on_after_warmup=True)
+    limits = valve.gcs_state.outlet_limits
+    for outlet_id, record in limits.items():
+        limits[outlet_id] = dataclasses.replace(
+            record, maximum_temperature_tenths=400, default_temperature_tenths=380
+        )
+    stream().deliver(solo_message(LEFT, "01C2C801", warmUpStatus="warmUpInProgress"))
+    await asyncio.sleep(0.05)
+    stream().deliver(solo_message(LEFT, "05C2C841", warmUpStatus="warmUpNotInProgress"))
+    await eventually(lambda: valve._custom_shower_task is None, "the watcher to decide")
+    assert [words(b) for b in kohler.posted("/solowritesystem")] == [
+        ("01C2C801", "00000000"),
+        ("0190C801", "00000000"),
+    ]
+
+
 async def test_a_custom_shower_does_not_resume_over_a_command_sent_since(
     hass: HomeAssistant, shower_entry: MockConfigEntry, kohler: ShowerKohler
 ) -> None:

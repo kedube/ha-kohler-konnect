@@ -95,6 +95,7 @@
   "faucet.leak": "Kohler ha informado de una fuga en este grifo.",
   "faucet.clear_leak": "Borrar",
   "faucet.last_dispensed": "Último dispensado: {amount}",
+  "faucet.water_disabled": "El interruptor Agua del grifo está desactivado en Home Assistant. Actívalo para abrir y cerrar el agua desde aquí.",
   "settings.title": "Ajustes",
   "settings.locked_running": "Los ajustes no se pueden cambiar mientras corre el agua.",
   "settings.defaults": "Ajustes predeterminados",

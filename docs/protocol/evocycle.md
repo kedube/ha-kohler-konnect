@@ -901,11 +901,13 @@ Guards, beyond the app's (§7.2, §7.6): an ozone clean is refused while the sho
 another clean runs, so it never starts with someone showering; a shower is refused while a
 clean runs or is being cancelled; nothing starts that a reported fault stops in the app,
 by its impact class (§5.3: impact `a` stops everything, `c` all but Standard, `b` the
-cleans, 1615 nothing). Settings are refused while anything runs, as a fresh R1 says, as
-the app reads it before each save (§7.4); they go one at a time, and a value just written
-is laid over R2 until R2 shows it, so a second change doesn't write the first one back. A
-stop the state doesn't call for reads R1 again first, in case a message was missed, and
-is sent if R1 says that part runs. Refusal 919 reads as the ozone error it is, with the
+cleans, 1615 nothing). Each start reads R1 first, in case a message was missed, and is
+refused if either R1 or the messages since show a conflict, since R1 can lag a message;
+a start whose read fails is refused. Settings are refused while anything runs, as a fresh
+R1 says, as the app reads it before each save (§7.4); they go one at a time, and a value
+just written is laid over R2 until R2 shows it, so a second change doesn't write the first
+one back. A stop the state doesn't call for reads R1 again first, and is sent if R1 says
+that part runs; a stop whose read fails reports the failure rather than doing nothing. Refusal 919 reads as the ozone error it is, with the
 app's advice to stay out while the ozone clears. The panel asks before an ozone clean, as
 the app's "Please stay out of shower!" sheet does; Home Assistant's own buttons can't ask.
 

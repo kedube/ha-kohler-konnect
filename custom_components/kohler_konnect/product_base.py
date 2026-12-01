@@ -108,7 +108,9 @@ class ProductCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if self.usage_reader is not None:
                 await self.usage_reader.async_refresh()
         except AuthError as err:
-            if credential_is_dead(err):
+            # Not reauth once the account is closed: a read still out across a reload can
+            # find its token already redeemed by the next setup.
+            if credential_is_dead(err) and not self.account.closed:
                 raise ConfigEntryAuthFailed(
                     translation_domain=DOMAIN, translation_key="auth_failed"
                 ) from err
@@ -207,9 +209,17 @@ class ProductCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
 
     def async_stream_disconnected(self) -> None:
-        """The clock goes back to its quicker pace until the stream proves itself again."""
-        self._heard = False
+        """The clock goes back to its quicker pace until the stream proves itself again.
+
+        The read already scheduled keeps the slower pace's time, so a device that had
+        slowed is read now, which schedules the next read at the quicker pace.
+        """
+        heard, self._heard = self._heard, False
         self.update_interval = self.poll_interval
+        if heard and not self.account.closed:
+            self.config_entry.async_create_task(
+                self.hass, self.async_request_refresh(), f"{DOMAIN} {self.name} re-read"
+            )
 
     def async_handle_envelope(self, envelope: Envelope) -> None:
         """A message about this device: apply it, else read the device again.

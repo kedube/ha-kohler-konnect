@@ -16,6 +16,7 @@ import {
   customShowerData,
   defaultStage,
   hasStagedOutlets,
+  pausedStage,
   setStagedTemperature,
   toggleStagedOutlet,
   type StagedZone,
@@ -42,7 +43,9 @@ export class KkpShower extends DeviceView {
   declare stagedFlow: Record<number, number>;
 
   private touched = false;
+  /** The shower Start sent, for Resume when the valve doesn't say what it paused. */
   private lastStarted: StagedZone[] | null = null;
+  private seenPhase: ReturnType<typeof showerPhase> | null = null;
 
   constructor() {
     super();
@@ -210,10 +213,18 @@ export class KkpShower extends DeviceView {
 
   protected override willUpdate(changed: PropertyValues): void {
     super.willUpdate(changed);
-    const idle = this.phase === "idle";
+    const phase = this.phase;
+    const idle = phase === "idle";
+    if (phase !== this.seenPhase) {
+      // Back at idle, the shower it started is over: nothing of it is left to resume.
+      if (idle) this.lastStarted = null;
+      this.seenPhase = phase;
+    }
     if (!idle) {
       this.stage = null;
       this.touched = false;
+      // A staged flow went out with Start; the next stage follows the Flow control again.
+      if (Object.keys(this.stagedFlow).length) this.stagedFlow = {};
       return;
     }
     // Follow the valve's default shower until the owner changes something.
@@ -258,15 +269,12 @@ export class KkpShower extends DeviceView {
     void this.queued("shower", "kohler_konnect", "custom_shower", customShowerData(this.device.id, stage, flow));
   }
 
+  /** Resume what the valve paused, as it stands now, whoever started it. */
   private resume() {
-    const fromSwitches = this.device.zones.map((z) => ({
-      zone: z.zone,
-      outlets: z.outlets.filter((o) => this.isOn(`outlet:${z.zone}:${o.position}`)).map((o) => o.position),
-      temperature: this.number(`temperature:${z.zone}`),
-    }));
-    const stage =
-      this.lastStarted ??
-      (hasStagedOutlets(fromSwitches) ? fromSwitches : defaultStage(this.device, this.live, this.hass));
+    const paused = pausedStage(this.device, this.live, this.hass);
+    const stage = canStart(paused)
+      ? paused
+      : (this.lastStarted ?? defaultStage(this.device, this.live, this.hass));
     this.sendShower(stage);
   }
 

@@ -95,6 +95,7 @@
   "faucet.leak": "Kohler a signalé une fuite sur ce robinet.",
   "faucet.clear_leak": "Effacer",
   "faucet.last_dispensed": "Dernière distribution : {amount}",
+  "faucet.water_disabled": "L'interrupteur « Eau » du robinet est désactivé dans Home Assistant. Activez-le pour ouvrir et fermer l'eau ici.",
   "settings.title": "Réglages",
   "settings.locked_running": "Les réglages ne peuvent pas être modifiés pendant que l'eau coule.",
   "settings.defaults": "Réglages par défaut",

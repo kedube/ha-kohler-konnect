@@ -171,6 +171,27 @@ async def test_today_starts_over_at_midnight(
     assert _usage_queries(kohler)[-1]["ToDate"] == "2026-10-08"
 
 
+async def test_the_reads_reach_tomorrow_s_utc_date_once_it_comes(
+    freezer: FrozenDateTimeFactory,
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    kohler: FakeKohler,
+) -> None:
+    """5 pm in Los Angeles is midnight in UTC. On accounts whose daily buckets carry UTC
+    dates the evening's water is filed under tomorrow, which `Water Used Today` reads as
+    today's, so the read reaches it as the valves' does, and at once."""
+    freezer.move_to("2026-10-07T16:59:00-07:00")
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    assert _usage_queries(kohler)[-1]["ToDate"] == "2026-10-07"
+    read = len(_usage_queries(kohler))
+
+    await _advance(hass, freezer, timedelta(minutes=1))
+    assert [
+        (q["Interval"], q["FromDate"], q["ToDate"])
+        for q in _usage_queries(kohler)[read:]
+    ] == [("DAY", "2026-09-02", "2026-10-08")]
+
+
 async def test_refreshed_now_and_then(
     freezer: FrozenDateTimeFactory,
     hass: HomeAssistant,

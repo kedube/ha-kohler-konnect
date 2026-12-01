@@ -20,6 +20,7 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -59,7 +60,7 @@ async def async_setup_entry(
             ValvePresetActiveSensor(coordinator, valve),
             *(
                 [ValveBathFillSensor(coordinator, valve)]
-                if _has_tub_filler(valve)
+                if _offers_bath_fill(hass, valve)
                 else []
             ),
             *panel_entities(coordinator, valve, "binary_sensor"),
@@ -373,6 +374,12 @@ class ValveBathFillSensor(KohlerValveEntity, BinarySensorEntity):
         self._attr_unique_id = f"{self._device_id}_bath_filling"
 
     @property
+    def available(self) -> bool:
+        """Unavailable until the outlet records show the tub filler; see
+        `_offers_bath_fill`."""
+        return super().available and _has_tub_filler(self._valve)
+
+    @property
     def _preset(self) -> GcsPreset | None:
         state = self._state
         if state is None or state.active_preset_id is None:
@@ -399,6 +406,21 @@ class ValveBathFillSensor(KohlerValveEntity, BinarySensorEntity):
 def _has_tub_filler(valve: Valve) -> bool:
     limits = valve.gcs_state.outlet_limits.values()
     return any(limit.outlet_type == OUTLET_TYPE_TUB_FILLER for limit in limits)
+
+
+def _offers_bath_fill(hass: HomeAssistant, valve: Valve) -> bool:
+    """A tub filler is fitted, or the outlet records went unread at this setup and an
+    earlier one created the sensor: kept, unavailable until the records arrive."""
+    if _has_tub_filler(valve):
+        return True
+    if valve.gcs_state.outlet_limits:
+        return False
+    return (
+        er.async_get(hass).async_get_entity_id(
+            Platform.BINARY_SENSOR, DOMAIN, f"{valve.device_id}_bath_filling"
+        )
+        is not None
+    )
 
 
 class ValvePresetActiveSensor(KohlerValveEntity, BinarySensorEntity):

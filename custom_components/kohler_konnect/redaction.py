@@ -35,6 +35,10 @@ TO_REDACT = {
     "connectionString",
     "sharedAccessKey",
     "password",
+    # Names the owner chose, for the device or a profile on it.
+    "logicalName",
+    "logicalname",
+    "deviceLogicalName",
 }
 
 # Blocks that address the faucet in Kohler's cloud rather than describe it, dropped whole

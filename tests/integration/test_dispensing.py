@@ -109,8 +109,40 @@ async def test_short_dispense_between_polls(
     setup_entry: MockConfigEntry,
     kohler: FakeKohler,
 ) -> None:
-    # A quarter cup runs for about a second; no poll ever sees the water on.
+    """A quarter cup runs for about a second; no poll ever sees the water on.
+
+    A poll's "Off" can be from before the command, since the faucet's state lags one by
+    tens of seconds (`docs/protocol/sensate_faucet.md` §2.2). So the dispense ends with
+    the first poll a minute after the press, when the cloud has caught up.
+    """
     await _press(hass, CUP)
+    for _ in range(11):  # to 55 s after the press
+        await _advance(hass, freezer, FAUCET_SCAN_INTERVAL_ACTIVE)
+        assert hass.states.get(DISPENSING).state == "on"
+    await _advance(hass, freezer, FAUCET_SCAN_INTERVAL_ACTIVE)
+    assert hass.states.get(DISPENSING).state == "off"
+
+
+async def test_a_dispense_outlasts_the_faucet_state_s_lag(
+    freezer: FrozenDateTimeFactory,
+    hass: HomeAssistant,
+    setup_entry: MockConfigEntry,
+    kohler: FakeKohler,
+) -> None:
+    """Without the stream, two litres were over at the first poll, five seconds in, while
+    the faucet's state still said "Off" from before the command and the water ran on."""
+    await hass.services.async_call(
+        DOMAIN, "dispense", {"amount": 2, "unit": "l"}, blocking=True
+    )
+    for _ in range(3):  # 5 to 15 s in, the state still from before the command
+        await _advance(hass, freezer, FAUCET_SCAN_INTERVAL_ACTIVE)
+        assert hass.states.get(DISPENSING).state == "on"
+
+    kohler.state["status"] = "On"
+    await _advance(hass, freezer, FAUCET_SCAN_INTERVAL_ACTIVE)
+    assert hass.states.get(DISPENSING).state == "on"
+    # Seen running, the next poll that says "Off" ends it at once.
+    kohler.state["status"] = "Off"
     await _advance(hass, freezer, FAUCET_SCAN_INTERVAL_ACTIVE)
     assert hass.states.get(DISPENSING).state == "off"
 

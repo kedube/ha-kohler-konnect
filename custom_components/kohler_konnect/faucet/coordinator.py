@@ -81,6 +81,7 @@ from ..konnect.faucet import (
     parse_firmware,
     water_running,
 )
+from ..water import usage_days, usage_window
 from .services import amount_out_of_range
 from .units import UnitProfile, in_dispense_range, profile_for, to_ml
 
@@ -350,7 +351,8 @@ class FaucetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.usage_daily: dict[str, Any] = {}
         self._usage_fetched_at: float | None = None
         self._usage_due_at: float | None = None
-        self._usage_day: date | None = None
+        # The local date and the window's last date at the last read (`usage_days`).
+        self._usage_day: tuple[date, date] | None = None
         # The month the monthly series was last read in; see `_async_refresh_usage`.
         self._usage_month: str | None = None
         # The stream proves itself per faucet: a message about this faucet. Polls that find
@@ -511,7 +513,8 @@ class FaucetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
 
     def _raise_if_dead(self, err: Exception) -> None:
-        """Re-raise a rejected credential as reauth; anything else is the caller's to log.
+        """Re-raise a rejected credential (`_auth_failed`); anything else is the caller's
+        to log.
 
         For the reads beside the state poll — configuration, presets, firmware, usage — where
         a failure keeps what was held, but a dead credential must still reach the user.
@@ -520,8 +523,13 @@ class FaucetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             raise self._auth_failed(err) from err
 
     def _auth_failed(self, err: Exception) -> Exception:
-        """The exception a failed read raises: reauth for a dead credential, else retry."""
-        if credential_is_dead(err):
+        """The exception a failed read raises: reauth for a dead credential, else retry.
+
+        Not reauth once the account is closed: a read still out across a reload can find
+        its token already redeemed by the next setup, which is no reason to ask the owner
+        to sign in.
+        """
+        if credential_is_dead(err) and not self.account.closed:
             return ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="auth_failed"
             )
@@ -758,27 +766,31 @@ class FaucetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         first refresh of a new month, not on every refresh.
         """
         now = time.monotonic()
-        today = dt_util.now().date()
+        day = usage_days()
         if not (
             self._usage_fetched_at is None
             or now - self._usage_fetched_at
             >= FAUCET_USAGE_REFRESH_INTERVAL.total_seconds()
             or (self._usage_due_at is not None and now >= self._usage_due_at)
-            # A new day starts "today" over, without waiting out the interval.
-            or today != self._usage_day
+            # A new day, locally or in UTC, moves the window: read it without waiting
+            # out the interval.
+            or day != self._usage_day
         ):
             return
         # A failure waits for the next interval rather than retrying each poll.
         self._usage_fetched_at = now
         self._usage_due_at = None
-        self._usage_day = today
-        month = today.strftime("%Y-%m")
+        self._usage_day = day
+        month = day[0].strftime("%Y-%m")
 
         def read(interval: str, days_back: int) -> Coroutine[Any, Any, dict[str, Any]]:
+            # Up to the later of the local and UTC dates, as the valves read: on accounts
+            # whose buckets carry UTC dates, a US evening's water is filed under tomorrow.
+            from_date, to_date = usage_window(days_back)
             return self.client.async_get_usage(
                 self.device_id,
-                from_date=(today - timedelta(days=days_back)).isoformat(),
-                to_date=today.isoformat(),
+                from_date=from_date,
+                to_date=to_date,
                 interval=interval,
                 product="faucet",
             )
@@ -833,13 +845,13 @@ class FaucetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._app_preset = None
             # Ended, once the water was seen running or had time to start by the
             # reading; after the stream saw it running, only the stream can say it
-            # stopped.
+            # stopped. A poll's "off" can predate the command by tens of seconds
+            # (`sensate_faucet.md` §2.2), so until the water is seen running it ends the
+            # dispense only once the cloud has had `_NEVER_RAN_AFTER` to catch up.
+            settle = DISPENSE_SETTLE.total_seconds() if from_feed else _NEVER_RAN_AFTER
             if (
                 about_dispense
-                and (
-                    self._dispense_seen_on
-                    or at - started >= DISPENSE_SETTLE.total_seconds()
-                )
+                and (self._dispense_seen_on or at - started >= settle)
                 and (from_feed or not self._dispense_feed_on)
             ):
                 self._dispense_started = None
@@ -1070,7 +1082,9 @@ class FaucetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             await send()
         except AuthError as err:
             if credential_is_dead(err):
-                self.config_entry.async_start_reauth(self.hass)
+                # Not once the account is closed, as `_auth_failed`.
+                if not self.account.closed:
+                    self.config_entry.async_start_reauth(self.hass)
                 raise HomeAssistantError(
                     translation_domain=DOMAIN, translation_key="auth_failed"
                 ) from err

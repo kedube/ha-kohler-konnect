@@ -98,6 +98,7 @@ export class KkpAccount extends LitElement {
   }
 
   private async save(entry: EntryInfo) {
+    // `set` replaces a draft rather than changing it, so this stays what was sent.
     const changes = this.drafts[entry.entry_id];
     if (!changes || this.saving) return;
     this.saving = entry.entry_id;
@@ -105,10 +106,16 @@ export class KkpAccount extends LitElement {
       const result = await this.ctx.api.updateOptions(entry.entry_id, changes);
       const options = this.options[entry.entry_id];
       this.options = { ...this.options, [entry.entry_id]: { ...options, values: result.values } };
+      // Only what was saved leaves the draft: an edit made while saving still waits for Save.
+      const left = Object.entries(this.drafts[entry.entry_id] ?? {}).filter(
+        ([key, value]) => !(key in changes && Object.is(changes[key], value)),
+      );
       const rest = { ...this.drafts };
-      delete rest[entry.entry_id];
+      if (left.length) rest[entry.entry_id] = Object.fromEntries(left);
+      else delete rest[entry.entry_id];
       this.drafts = rest;
       this.ctx.toast(t("account.saved"));
+      if (left.length) return;
       // Save goes once there is nothing to save: focus the account's heading instead.
       await this.updateComplete;
       const index = this.data.entries.indexOf(entry);

@@ -53,7 +53,7 @@ from .konnect.valve_hex import (
     encode_shower,
     unit_to_celsius,
 )
-from .number import _celsius_ceiling, zone_temperature_range
+from .number import _celsius_ceiling, zone_flow_minimum, zone_temperature_range
 from .products import PRODUCTS
 from .smart_fan.services import SERVICE_SET_FAN_SCHEDULE
 
@@ -500,6 +500,14 @@ async def _async_custom_shower(call: ServiceCall) -> ServiceResponse:
     percent = DEFAULT_FLOW_PERCENT if flow is None else float(flow)
     zone2_flow = call.data.get(ATTR_ZONE2_FLOW)
     percents = {1: percent, 2: percent if zone2_flow is None else float(zone2_flow)}
+    # Each zone's own minimum, as its Flow control keeps to: the flow sent becomes the
+    # zone's Flow, re-sent with every later change.
+    for zone in valve.model.zones:
+        if percents[zone] < (floor := zone_flow_minimum(valve, zone)):
+            raise ServiceValidationError(
+                f"Zone {zone} flow {percents[zone]:g} % is below this valve's minimum of "
+                f"{floor:g} %."
+            )
     temperatures = {1: unit_to_celsius(zone1, unit), 2: unit_to_celsius(zone2, unit)}
     try:
         # `encode_shower` takes one flow for both words, so zone 2's word comes from a

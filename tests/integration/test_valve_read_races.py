@@ -352,3 +352,66 @@ async def test_a_message_the_valve_state_does_not_decode_carries_nothing(
     gate.set()
     await read
     assert valve.gcs_state.valve1.outlet_mask == 0
+
+
+async def test_a_reseed_soon_after_a_panel_change_keeps_the_change(
+    hass: HomeAssistant, shower_entry: MockConfigEntry, shower: AccountKohler
+) -> None:
+    """The cloud's copy trails the write; a reseed reading it must not undo it."""
+    coordinator = await start(hass, shower_entry)
+    await change_panel(hass, BRIGHTNESS, 7)
+
+    await coordinator._async_seed_state()
+    coordinator.async_refresh_entities()
+    await hass.async_block_till_done()
+
+    assert hass.states.get(BRIGHTNESS).state == "7"
+
+
+class HeldStateKohler(ShowerKohler):
+    """Holds each `gcs-state` read until ``gate`` is set, counting how many overlap."""
+
+    gate: asyncio.Event | None = None
+    in_flight = 0
+    most = 0
+
+    async def _api(self, method: str, url: Any, data: Any) -> Any:
+        path = url.path
+        if (
+            self.gate is not None
+            and method.lower() == "get"
+            and "/gcs-state/" in path
+            and "gcsadvancestate" not in path
+        ):
+            self.in_flight += 1
+            self.most = max(self.most, self.in_flight)
+            try:
+                await self.gate.wait()
+            finally:
+                self.in_flight -= 1
+        return await super()._api(method, url, data)
+
+
+@pytest.fixture
+def held_reads(aioclient_mock: AiohttpClientMocker) -> HeldStateKohler:
+    return HeldStateKohler(aioclient_mock)
+
+
+async def test_a_manual_refresh_waits_for_a_running_reseed(
+    hass: HomeAssistant, config_entry: MockConfigEntry, held_reads: HeldStateKohler
+) -> None:
+    """Two state reads in flight at once could apply the older reply last."""
+    await setup(hass, config_entry)
+    coordinator = account(hass, config_entry)
+    held_reads.gate = asyncio.Event()
+
+    reseed = asyncio.ensure_future(coordinator._async_seed_state())
+    await turns()
+    refresh = asyncio.ensure_future(coordinator.async_refresh())
+    await turns()
+    assert held_reads.in_flight == 1
+
+    held_reads.gate.set()
+    await reseed
+    await refresh
+    assert held_reads.most == 1

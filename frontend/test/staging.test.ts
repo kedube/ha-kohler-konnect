@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceDescriptor, DeviceLive, HomeAssistant } from "../src/types";
 import {
+  accountTemperature,
   canStart,
   clampTemperature,
   customShowerData,
   defaultStage,
+  pausedStage,
   setStagedTemperature,
   toggleStagedOutlet,
 } from "../src/util/staging";
@@ -106,5 +108,37 @@ describe("staging a shower", () => {
     expect(canStart(empty)).toBe(false);
     expect(canStart(defaultStage(device([1]), live, hass))).toBe(true);
     expect(canStart([{ zone: 1, outlets: [1], temperature: null }])).toBe(false);
+  });
+});
+
+describe("resuming a paused shower", () => {
+  const paused = (temperature: string, unit: string) =>
+    ({
+      states: {
+        "number.t1": { state: temperature, attributes: { unit_of_measurement: unit } },
+        "switch.o1": { state: "off", attributes: { assigned: false } },
+        "switch.o2": { state: "off", attributes: { assigned: true } },
+        "switch.o3": { state: "off", attributes: { assigned: true } },
+      },
+    }) as unknown as HomeAssistant;
+  const valve = {
+    ...device([1]),
+    roles: { "temperature:1": "number.t1", "outlet:1:1": "switch.o1", "outlet:1:2": "switch.o2", "outlet:1:3": "switch.o3" },
+  };
+
+  it("takes the outlets the valve still holds, though their switches read off", () => {
+    expect(pausedStage(valve, live, paused("104", "°F"))).toEqual([{ zone: 1, outlets: [2, 3], temperature: 104 }]);
+  });
+
+  it("sends the temperature in the account's unit, whatever Home Assistant shows", () => {
+    expect(pausedStage(valve, live, paused("40", "°C"))[0].temperature).toBe(104);
+    expect(pausedStage({ ...valve, units: { temperature: "°C", volume: "L" } }, undefined, paused("102", "°F"))[0].temperature).toBe(39);
+  });
+
+  it("converts to the whole degree, and only between units it knows", () => {
+    expect(accountTemperature(38.9, "°C", "°F")).toBe(102);
+    expect(accountTemperature(101.5, "°F", "°F")).toBe(101.5);
+    expect(accountTemperature(310, "K", "°F")).toBeNull();
+    expect(accountTemperature(null, "°C", "°F")).toBeNull();
   });
 });

@@ -38,6 +38,7 @@ from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryNotReady,
     HomeAssistantError,
+    ServiceValidationError,
 )
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
@@ -124,6 +125,7 @@ from .konnect import (
     topology_from_valve_settings,
     unit_to_celsius,
 )
+from .konnect.auth import REQUEST_TIMEOUT_SECONDS
 from .konnect.const import (
     MSG_GCS_OUTLET_CONFIG,
     MSG_GCS_UI_CONFIG,
@@ -152,12 +154,13 @@ from .konnect.valve_hex import (
     VALVE2_PREFIX,
     VALVE_STOP_MASK,
     ValveHexError,
+    command_form,
     decode_word,
     encode_word,
     flow_byte_to_percent,
     flow_percent_to_byte,
-    normalize_word,
     preset_words_to_pair,
+    with_temperature_tenths,
 )
 from .konnect.warmup_resume import (
     RESUME_DEADLINE_SECONDS,
@@ -169,6 +172,7 @@ from .product_base import PendingWrites
 from .products import FAUCETS, PRODUCTS, Product, ProductDevice
 from .registry import device_by_identifier
 from .warmup_manager import WarmupManager
+from .water import usage_window
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -219,9 +223,10 @@ _HUB_PUSH_FIELDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
 #: configuration. Outlives a reload, which is the point: see `_async_note_topology`.
 _VALVE_TOPOLOGY = f"{DOMAIN}_valve_topology"
 
-#: How long an unload waits for a sign-in refresh already in flight; see
+#: How long an unload waits for a sign-in refresh already in flight: past the token
+#: request's own limit, so a slow one still lands; see
 #: `KohlerKonnectCoordinator.async_shutdown_stream`.
-_REFRESH_WAIT_SECONDS = 10
+_REFRESH_WAIT_SECONDS = REQUEST_TIMEOUT_SECONDS + 5
 
 #: Messages held while setup does not yet know which devices the account has; see
 #: `KohlerKonnectCoordinator._handle_envelope`. The stream reaches that point within
@@ -267,20 +272,6 @@ def _raise_first(results: Iterable[Any]) -> None:
     for result in results:
         if isinstance(result, BaseException):
             raise result
-
-
-def _usage_window(days_back: int) -> tuple[str, str]:
-    """`FromDate` and `ToDate` for a usage read covering ``days_back`` days up to today.
-
-    "Today" is the later of the local and UTC dates. East of UTC the UTC date is still
-    yesterday after local midnight; on accounts whose buckets carry UTC dates, a US
-    evening's water sits under tomorrow's UTC date (which `water.py` reads as today's). The
-    window starts from the earlier date, so it only ever grows.
-    """
-    local = dt_util.now().date()
-    utc = datetime.now(UTC).date()
-    start = min(local, utc) - timedelta(days=days_back)
-    return start.isoformat(), max(local, utc).isoformat()
 
 
 def _fault_is_active(entry: Any) -> bool:
@@ -400,19 +391,21 @@ def _command_half(value: str, field: str) -> str:
 
     Only 8 characters (a command word) or 16 (as `sensor.anthem_valve_zone_N_hex` shows it)
     are accepted. `normalize_word` alone would truncate anything longer to 8, turning a
-    typo into a different, valid command. Raises `HomeAssistantError` on a bad length,
-    a malformed word, or a temperature above `TEMPERATURE_MAX_TENTHS`.
+    typo into a different, valid command. The word comes back in `command_form`, as a
+    copy of the Hex sensor carries status bits a command never sets. Raises
+    `ServiceValidationError` on a bad length, a malformed word, or a temperature above
+    `TEMPERATURE_MAX_TENTHS`.
     """
     text = str(value or "").strip()
     if len(text) not in (8, 16):
-        raise HomeAssistantError(
-            f"{field}: expected 8 characters (a command word) or 16 (as shown by the "
-            f"Zone Hex sensor), got {len(text)}: {value!r}"
+        raise ServiceValidationError(
+            f"{field}: expected 8 characters (a command word) or 16 (a whole status "
+            f"word), got {len(text)}: {value!r}"
         )
     try:
-        word = normalize_word(text)
+        word = command_form(text)
     except ValveHexError as err:
-        raise HomeAssistantError(f"{field}: {err}") from err
+        raise ServiceValidationError(f"{field}: {err}") from err
 
     # ⚠️ This path bypasses `encode_word`'s clamp, and the 10-bit field can encode
     # 102.3 °C, so the ceiling is enforced here. Only the temperature is checked: masks,
@@ -420,10 +413,10 @@ def _command_half(value: str, field: str) -> str:
     ceiling = TEMPERATURE_MAX_TENTHS / TEMPERATURE_TENTHS_PER_DEGREE
     try:
         commanded = decode_word(word).temperature_celsius
-    except ValveHexError as err:  # pragma: no cover - normalize_word already validated
-        raise HomeAssistantError(f"{field}: {err}") from err
+    except ValveHexError as err:  # pragma: no cover - command_form already validated
+        raise ServiceValidationError(f"{field}: {err}") from err
     if commanded > ceiling:
-        raise HomeAssistantError(
+        raise ServiceValidationError(
             f"{field}: that word commands {commanded:.1f} °C, above the "
             f"{ceiling:.1f} °C the valve is written to anywhere else. Refused — check the "
             f"temperature bytes."
@@ -1320,6 +1313,14 @@ class Valve:
                 )
             self._outlet_written_at = now
             serial = self._outlet_write_serial
+            # Unconfirmed from the first POST on, so an announcement landing mid-chain is
+            # held to the late-echo rule (`_note_outlet_announcement`) like one after it.
+            earlier = {
+                field: self._outlet_unconfirmed[field]
+                for field in changes
+                if field in self._outlet_unconfirmed
+            }
+            self._outlet_unconfirmed.update(changes)
 
             written: list[int] = []
             # A sign-in failure goes through the shared handling; any other failure says
@@ -1354,9 +1355,14 @@ class Valve:
                         f"({err})"
                     ) from err
                 finally:
-                    if written:
-                        # Until a read-back shows it, no read may put the old value back.
-                        self._outlet_unconfirmed.update(changes)
+                    if not written:
+                        # Nothing reached the valve: what was unconfirmed before stands.
+                        for field in changes:
+                            if field in earlier:
+                                self._outlet_unconfirmed[field] = earlier[field]
+                            else:
+                                self._outlet_unconfirmed.pop(field, None)
+                    else:
                         # Set again, so whatever disputed it is answered.
                         for field in changes:
                             self._outlet_disputed.pop(field, None)
@@ -1847,7 +1853,7 @@ class Valve:
 
         400 days covers a full year plus the current partial month.
         """
-        from_date, to_date = _usage_window(400)
+        from_date, to_date = usage_window(400)
         fresh = await self.client.async_get_usage(
             self.gcs_device.device_id, from_date=from_date, to_date=to_date
         )
@@ -1879,7 +1885,7 @@ class Valve:
             seeded_month is None or dt_util.now().strftime("%Y-%m") != seeded_month
         ):
             await self.async_refresh_monthly_usage()
-        from_date, to_date = _usage_window(35)
+        from_date, to_date = usage_window(35)
         fresh = await self.client.async_get_usage(
             self.gcs_device.device_id,
             from_date=from_date,
@@ -1970,7 +1976,10 @@ class Valve:
             )
             self._settings_read = True
             if records := ui_records(settings):
-                self.gcs_state.ui_config = records
+                # What was written or pushed since stands over a read that lags it.
+                self.gcs_state.ui_config = [
+                    self._ui_pending_over(record) for record in records
+                ]
             # The outlet split, checked until a read states it (`_apply_topology`).
             if not self._topology_checked:
                 before = (self.model.outlets_valve1, self.model.outlets_valve2)
@@ -2079,6 +2088,8 @@ class Valve:
             )
         with _keeping(self.gcs_state, sorted(kept)):
             self.gcs_state.apply_rest_state(payload)
+        # An idle zone read here is known idle, so its next start is timed.
+        self._update_zone_clock()
         return kept
 
     def _sent_words_pending(self) -> bool:
@@ -2199,7 +2210,8 @@ class Valve:
     def zone_flowing_for(self, zone: int) -> float | None:
         """Seconds this zone has been running, or None when it is idle.
 
-        Also None after a reconnect until the zone next starts — see `forget_timings`.
+        Also None for a zone already running when first seen, at startup or after a
+        reconnect, until it next starts — see `ZoneClock`.
         """
         return self._zone_clock.flowing_for(zone)
 
@@ -2401,7 +2413,19 @@ class Valve:
         `_sent_hold_seconds`: an outlet it closed stays closed and a pause it set stays set
         (a Stop that "failed" after landing is not undone), and nothing it would have opened
         is taken up. Not when something else decided the words meanwhile.
+
+        Every valve word goes out through here, so this is the last check that neither
+        opens a zone above its Max Temperature. Callers hold their words to it first; a stop
+        is never refused.
         """
+        for zone, word in ((1, word1), (2, word2)):
+            if (excess := self._scald_excess(zone, word)) is not None:
+                commanded, limit = excess
+                raise HomeAssistantError(
+                    f"Not sent to {self.name}: zone {zone} would run at "
+                    f"{commanded / 10:.1f} °C, above its Max Temperature of "
+                    f"{limit / 10:.1f} °C."
+                )
         state = self.gcs_state
         previous = (self._sent_words, self._sent_over, self._sent_at)
         asked_over = (state.valve1, state.valve2)
@@ -2547,10 +2571,11 @@ class Valve:
         def resolve(zone: int, prefix: int) -> str:
             word = current[zone]
             temperature = temperatures.get(zone)
-            celsius = (
+            celsius = self._capped_celsius(
+                zone,
                 unit_to_celsius(temperature, self.temperature_unit)
                 if temperature is not None
-                else (word.temperature_celsius if word else 38.0)
+                else (word.temperature_celsius if word else 38.0),
             )
             # Never the current word's flow; see `async_apply_valve`.
             flow = flows.get(zone)
@@ -2605,36 +2630,57 @@ class Valve:
         return result
 
     def scald_limit_tenths(self, zone: int) -> int | None:
-        """A zone's Max Temperature in tenths of °C, from its first outlet.
+        """A zone's Max Temperature in tenths of °C (`GcsState.zone_scald_limit`).
 
-        None until the valve reports it, or for a zone the model lacks; the fixed
-        `TEMPERATURE_MAX_TENTHS` ceiling still applies then.
+        None until reported; the fixed `TEMPERATURE_MAX_TENTHS` ceiling still applies then.
         """
-        try:
-            outlet_id = self.model.outlet_id(zone, 1)
-        except ValueError:
+        return self.gcs_state.zone_scald_limit(zone)
+
+    def _scald_excess(self, zone: int, word: str) -> tuple[int, int] | None:
+        """``(commanded, limit)`` in tenths of °C if ``word`` opens water above ``zone``'s
+        Max Temperature, else None. A word opening no outlet (a stop) never exceeds it."""
+        if word == UNUSED_VALVE_WORD:
             return None
-        limits = self.gcs_state.outlet_limits.get(outlet_id)
-        return (limits.maximum_temperature_tenths or None) if limits else None
-
-    def _refuse_above_scald_limit(self, zone: int, word: str, field: str) -> None:
-        """Raise `HomeAssistantError` if ``word`` sets ``zone`` above its Max Temperature.
-
-        The Max Temperature is a setting the valve holds, not a hardware limit, so a
-        direct write is checked here as the Temperature control checks its own range.
-        """
         limit = self.scald_limit_tenths(zone)
         if limit is None:
-            return
-        commanded = round(
-            decode_word(word).temperature_celsius * TEMPERATURE_TENTHS_PER_DEGREE
-        )
-        if commanded > limit:
-            raise HomeAssistantError(
+            return None
+        decoded = decode_word(word)
+        if not decoded.outlet_mask:
+            return None
+        commanded = round(decoded.temperature_celsius * TEMPERATURE_TENTHS_PER_DEGREE)
+        return (commanded, limit) if commanded > limit else None
+
+    def _refuse_above_scald_limit(self, zone: int, word: str, field: str) -> None:
+        """Raise `ServiceValidationError` if ``word`` opens ``zone`` above its Max
+        Temperature: a setting the valve holds, which every write here keeps to."""
+        if (excess := self._scald_excess(zone, word)) is not None:
+            commanded, limit = excess
+            raise ServiceValidationError(
                 f"{field}: that word commands {commanded / 10:.1f} °C, above this "
                 f"valve's Max Temperature of {limit / 10:.1f} °C. Refused — lower the "
                 "temperature, or raise Max Temperature first."
             )
+
+    def _capped_celsius(self, zone: int, celsius: float) -> float:
+        """``celsius`` held to ``zone``'s Max Temperature, compared in the tenths sent."""
+        limit = self.scald_limit_tenths(zone)
+        if limit is None or round(celsius * TEMPERATURE_TENTHS_PER_DEGREE) <= limit:
+            return celsius
+        _LOGGER.info(
+            "%s zone %s: setpoint %.1f °C is above Max Temperature %.1f °C; sent at the "
+            "limit",
+            self.name,
+            zone,
+            celsius,
+            limit / TEMPERATURE_TENTHS_PER_DEGREE,
+        )
+        return limit / TEMPERATURE_TENTHS_PER_DEGREE
+
+    def _capped_word(self, zone: int, word: str) -> str:
+        """``word`` with its setpoint held to ``zone``'s Max Temperature."""
+        if (excess := self._scald_excess(zone, word)) is None:
+            return word
+        return with_temperature_tenths(word, excess[1])
 
     async def _async_send_valve_hex(
         self, zone1_hex: str, zone2_hex: str | None, *, requested: int | None = None
@@ -2647,35 +2693,31 @@ class Valve:
         (nothing awaits before that point).
         """
         word1 = _command_half(zone1_hex, "zone1_hex")
+        word2 = _command_half(zone2_hex, "zone2_hex") if zone2_hex else None
 
-        # On a two-valve system a typed all-zero zone 2 is treated as blank: sent literally,
-        # it would make the device discard the whole command.
-        if zone2_hex and zone2_hex.strip("0") == "" and self.model.uses_valve2:
+        if word2 == UNUSED_VALVE_WORD and self.model.uses_valve2:
+            # On a two-valve system the all-zero word is treated as blank: sent literally,
+            # it would make the device discard the whole command.
             _LOGGER.info(
                 "send_valve_hex: zone2_hex was all zeroes, which addresses no valve; "
                 "re-sending zone 2's current state instead so the command is not discarded"
             )
-            zone2_hex = None
-
-        if zone2_hex and not self.model.uses_valve2 and zone2_hex.strip("0") != "":
+            word2 = None
+        elif word2 not in (None, UNUSED_VALVE_WORD) and not self.model.uses_valve2:
             # The service form offers Zone 2 whenever any valve on the account has one, so
-            # refuse a word for a zone this valve lacks. All zeroes is exempt: it is this
-            # valve's own "no second valve" word, which the branch below sends anyway.
-            raise HomeAssistantError(
-                f"{self.name} has one zone, so zone2_hex addresses nothing. Leave it empty "
-                f"(or all zeroes) — the word {zone2_hex!r} was not sent."
+            # refuse a word for a zone this valve lacks.
+            raise ServiceValidationError(
+                f"{self.name} has one zone, so zone2_hex addresses nothing. Leave it "
+                f"empty (or all zeroes) — the word {zone2_hex!r} was not sent."
             )
-        word2: str | None = None
-        if zone2_hex:
-            word2 = _command_half(zone2_hex, "zone2_hex")
-        elif not self.model.uses_valve2:
+        elif word2 is None and not self.model.uses_valve2:
             # The all-zero word's one legitimate use: there is no second valve.
             word2 = UNUSED_VALVE_WORD
 
         # The words given, checked against each zone's own Max Temperature; a zone 2
-        # re-sent as it stands is the valve's word, not ours.
+        # re-sent as it stands is held to it when built (`_capped_celsius`).
         for zone, word, field in ((1, word1, "zone1_hex"), (2, word2, "zone2_hex")):
-            if word is not None and word != UNUSED_VALVE_WORD:
+            if word is not None:
                 self._refuse_above_scald_limit(zone, word, field)
 
         if word1 == UNUSED_VALVE_WORD:
@@ -2695,7 +2737,9 @@ class Valve:
                 current = self._valve_baseline()[1]
                 word2 = encode_word(
                     VALVE2_PREFIX,
-                    current.temperature_celsius if current else 38.0,
+                    self._capped_celsius(2, current.temperature_celsius)
+                    if current
+                    else 38.0,
                     self._wire_flow(2, self.zone_flow.get(2, DEFAULT_FLOW_PERCENT)),
                     current.outlet_mask if current else VALVE_STOP_MASK,
                     paused=current.paused if current else False,
@@ -2849,13 +2893,17 @@ class Valve:
                                 reason,
                             )
                             return
+                        # Held to Max Temperature as it stands now, which may have been
+                        # lowered during the warm-up.
+                        resume1 = self._capped_word(1, word1)
+                        resume2 = self._capped_word(2, word2)
                         _LOGGER.info(
                             "custom_shower: %s; resuming zone1=%s zone2=%s",
                             outcome.reason,
-                            word1,
-                            word2,
+                            resume1,
+                            resume2,
                         )
-                        await self._async_send_words(word1, word2)
+                        await self._async_send_words(resume1, resume2)
                 else:
                     _LOGGER.log(
                         logging.WARNING if outcome.warn else logging.INFO,
@@ -2927,14 +2975,37 @@ class Valve:
 
         Serialised with the word writes (`_valve_write_lock`), since it changes the same
         words, and drops their last-sent overlay. Steps aside for a Stop asked for after it
-        (`async_stop_shower`).
+        (`async_stop_shower`). Refused when its stored words would open a zone above that
+        zone's Max Temperature.
         """
+        self._refuse_hot_preset(preset_id)
         requested = self._stop_generation
         async with self._valve_write_lock:
             self._refuse_if_stopped_since(requested)
             self._note_local_write()
             with self.coordinator.command_errors(VALVE_OFFLINE):
                 await self.gcs.async_activate_preset(preset_id, True)
+
+    def _refuse_hot_preset(self, preset_id: int | str) -> None:
+        """Raise `HomeAssistantError` if a stored preset would run above Max Temperature.
+
+        A preset whose words are not known, or do not decode, is left to the valve.
+        """
+        try:
+            preset = self.gcs_state.presets.get(int(preset_id))
+        except (TypeError, ValueError):
+            return
+        if preset is None:
+            return
+        try:
+            words = preset_words_to_pair(self.model, preset.valve_words)
+        except ValveHexError:
+            return
+        if (hot := self._preset_too_hot(*words)) is not None:
+            raise HomeAssistantError(
+                f"{self.name} did not start {preset.name or 'that favorite'}: {hot}. "
+                "Edit the favorite in the Konnect app, or raise Max Temperature."
+            )
 
     async def async_start_default_shower(self) -> None:
         """Run the default shower from preset 1's stored valve words. **This runs water.**
@@ -2984,7 +3055,28 @@ class Valve:
             raise ValveHexError(
                 "it opens no outlet; the default outlets are set in the Konnect app"
             )
+        if (hot := self._preset_too_hot(word1, word2)) is not None:
+            # The Konnect app rewrites preset 1 when its default temperature changes;
+            # Home Assistant's Default Temperature writes only the outlet records.
+            raise ValveHexError(
+                f"{hot}; change the default temperature in the Konnect app, which "
+                "updates the default shower, or raise Max Temperature"
+            )
         return word1, word2
+
+    def _preset_too_hot(self, word1: str, word2: str) -> str | None:
+        """Why a stored preset's words would open a zone above its Max Temperature.
+
+        A preset keeps the temperature it was saved with, so it can trail a lowered limit.
+        """
+        for zone, word in ((1, word1), (2, word2)):
+            if (excess := self._scald_excess(zone, word)) is not None:
+                commanded, limit = excess
+                return (
+                    f"zone {zone} would run at {commanded / 10:.1f} °C, above its Max "
+                    f"Temperature of {limit / 10:.1f} °C"
+                )
+        return None
 
     async def async_write_ui_config(
         self, changes: Mapping[str, str], *, flow_control_on: bool | None = None
@@ -3263,6 +3355,9 @@ class KohlerKonnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._reseed_task: asyncio.Task | None = None
         # A connect came while that reseed was running, so it reads everything again.
         self._reseed_again = False
+        # One set of device reads at a time (setup, a reseed, a manual refresh): two
+        # running together could each apply a reply over the other's newer one.
+        self._read_lock = asyncio.Lock()
         # The twice-daily firmware check (nothing pushes "an update is available") and the
         # fault reads that ride on it. `_firmware_task` holds the one running, so unload
         # can cancel it.
@@ -3769,7 +3864,7 @@ class KohlerKonnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     @callback
     def _handle_disconnected(self) -> None:
-        """A dropped stream: say so, and let the product devices catch up at their pace.
+        """A dropped stream: say so, and put the product devices back on their quicker pace.
 
         Re-renders every entity so the MQTT Connection sensors show the drop, without the
         stream claiming a successful update.
@@ -3868,6 +3963,10 @@ class KohlerKonnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._stream_start is not None:
             self._stream_start.cancel()
             self._stream_start = None
+        # The valves' own tasks now: a warm-up restore waking while the stream stops would
+        # still write to the valve. Again below, for a check started meanwhile.
+        for valve in self.valves:
+            valve.stop()
         # The stream before the valves, so nothing it delivers while stopping can hand them
         # work after `stop()`.
         if self.stream is not None:
@@ -3999,15 +4098,20 @@ class KohlerKonnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._persist_refresh_token()
             return self._snapshot()
         try:
-            await asyncio.gather(
-                self._async_seed_state(),
-                *(
-                    # A monthly series never yet read is retried by the seed; not twice.
-                    valve.async_refresh_daily_usage(
-                        monthly=valve._usage_seeded_month is not None
-                    )
-                    for valve in self.valves
-                ),
+            # Every read finishes before a failure is reported; see `_raise_first`.
+            _raise_first(
+                await asyncio.gather(
+                    self._async_seed_state(),
+                    *(
+                        # A monthly series never yet read is retried by the seed; not
+                        # twice.
+                        valve.async_refresh_daily_usage(
+                            monthly=valve._usage_seeded_month is not None
+                        )
+                        for valve in self.valves
+                    ),
+                    return_exceptions=True,
+                )
             )
         except AuthUnavailable as err:
             raise UpdateFailed(f"Kohler auth service unreachable: {err}") from err
@@ -4067,7 +4171,8 @@ class KohlerKonnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         (`AuthError`, not a `KohlerError`), which is raised once every read has finished so
         the caller can prompt reauth.
         """
-        results = await asyncio.gather(*reads, return_exceptions=True)
+        async with self._read_lock:
+            results = await asyncio.gather(*reads, return_exceptions=True)
         auth_error: AuthError | None = None
         for result in results:
             if isinstance(result, AuthError):

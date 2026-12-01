@@ -95,6 +95,7 @@
   "faucet.leak": "Kohler reported a leak at this faucet.",
   "faucet.clear_leak": "Clear",
   "faucet.last_dispensed": "Last dispensed {amount}",
+  "faucet.water_disabled": "The faucet's Water switch is disabled in Home Assistant. Enable it to start and stop water here.",
   "settings.title": "Settings",
   "settings.locked_running": "Settings can't be changed while water is running.",
   "settings.defaults": "Default Settings",

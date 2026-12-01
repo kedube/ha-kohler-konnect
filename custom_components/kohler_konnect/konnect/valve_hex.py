@@ -430,6 +430,27 @@ def encode_word(
     return f"{byte0:02X}{tenths & 0xFF:02X}{flow_byte:02X}{byte3:02X}"
 
 
+def with_temperature_tenths(word: str, tenths: int) -> str:
+    """``word`` with its setpoint replaced by ``tenths`` of °C; every other bit kept."""
+    text = normalize_word(word)
+    tenths = min(max(tenths, 0), TEMPERATURE_MAX_TENTHS)
+    byte0 = (int(text[0:2], 16) & ~TEMPERATURE_HIGH_BITS & 0xFF) | (
+        (tenths >> 8) & TEMPERATURE_HIGH_BITS
+    )
+    return f"{byte0:02X}{tenths & 0xFF:02X}{text[4:8]}"
+
+
+def command_form(word: str) -> str:
+    """``word`` with the read-only status bits (at temperature, at flow) cleared.
+
+    A word copied from a report carries them; a command never sets them. Bit ``0x80`` of
+    byte 3 is left as given: it reads as the error flag but writes as skip warm-up.
+    """
+    text = normalize_word(word)
+    byte0 = int(text[0:2], 16) & ~(AT_TEMP_BIT | AT_FLOW_BIT) & 0xFF
+    return f"{byte0:02X}{text[2:8]}"
+
+
 def outlet_mask(*outlets: bool) -> int:
     """Combine up to three outlet flags into a mask (bit 0 is the first)."""
     if len(outlets) > OUTLETS_PER_VALVE:

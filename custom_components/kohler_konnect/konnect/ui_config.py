@@ -179,7 +179,8 @@ def control_panel_writes(
     """Each record's `gcsUIConfigModel`, as the app's Control Panel builds it
     (`dc0/s.java` `M()`), with ``changes`` (written form) applied to the shared settings.
 
-    ``flow_control_on`` sets Flow Control in every record, as its own switch writes it.
+    ``flow_control_on`` sets Flow Control in every record, as its own switch writes it,
+    keeping each record's other `notification` bits.
     Raises `UnwritableRecords` when a record doesn't read as the app expects, or the
     result is one its Save wouldn't send.
     """
@@ -207,15 +208,18 @@ def control_panel_writes(
         "languageRegion": first.get("languageRegion"),
         **changes,
     }
+    # Flow Control is one bit of each panel's own `notification`; the rest stay as read.
+    notifications: list[int | None] = [None] * len(records)
     if flow_control_on is not None:
-        notification = _whole(first.get("notification"))
-        if notification is None:
-            raise UnwritableRecords("notification is unreadable")
-        shared["notification"] = str(
-            notification | _FLOW_CONTROL
-            if flow_control_on
-            else notification & ~_FLOW_CONTROL
-        )
+        for index, record in enumerate(records):
+            notification = _whole(record.get("notification"))
+            if notification is None:
+                raise UnwritableRecords("notification is unreadable")
+            notifications[index] = (
+                notification | _FLOW_CONTROL
+                if flow_control_on
+                else notification & ~_FLOW_CONTROL
+            )
     # The app's Save waits for a unit pair it can show; it echoes any language.
     if (shared["temperatureUnits"], shared["flowUnits"]) not in PANEL_UNITS.values():
         raise UnwritableRecords("the panel's units are unreadable")
@@ -223,11 +227,13 @@ def control_panel_writes(
         if shared[field] in (None, ""):
             raise UnwritableRecords(f"{field} is unreadable")
     writes = []
-    for record in records:
+    for record, notification in zip(records, notifications, strict=True):
         body: dict[str, Any] = {key: record.get(key) for key in _COPIED}
         if record.get("waterSavingMode") is not None:
             body["waterSavingMode"] = _written(record["waterSavingMode"])
         body.update(shared)
+        if notification is not None:
+            body["notification"] = notification
         body.update(dict.fromkeys(_BLANK, ""))
         # Every value a string; a null left out, as the app's converter leaves it out.
         writes.append(

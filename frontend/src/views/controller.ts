@@ -180,13 +180,26 @@ export class KkpController extends DeviceView {
     else void this.queued(role, "switch", "turn_on", { entity_id: entityId });
   }
 
+  // Start only starts and Stop only stops. The screen follows System Status, which the
+  // optimistic Shower switch can disagree with, so a toggle read from the switch could
+  // start the water from Stop.
+  private simpleStart() {
+    const entityId = this.entityId("shower");
+    if (entityId) void this.queued("shower", "switch", "turn_on", { entity_id: entityId });
+  }
+
+  private stop() {
+    const entityId = this.entityId("shower");
+    if (entityId) void this.stopNow("switch", "turn_off", { entity_id: entityId });
+  }
+
   private renderTop() {
     const phase = showerPhase(this.hass, this.device);
     if (phase === "idle" || phase === "offline") {
       return html`<button
         class="simple-start"
         ?disabled=${phase === "offline" || !this.has("shower")}
-        @click=${() => this.toggle("shower")}
+        @click=${() => this.simpleStart()}
       >
         ${icon("play")}<span>${t("shower.simple_start")}</span>
       </button>`;
@@ -202,7 +215,7 @@ export class KkpController extends DeviceView {
       .tint=${tintFraction(temp, unit)}
       .atTemperature=${false}
       .secondsRemaining=${null}
-      @kkp-stop=${() => this.toggle("shower")}
+      @kkp-stop=${() => this.stop()}
     ></kkp-running>`;
   }
 

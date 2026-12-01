@@ -93,6 +93,10 @@ class EvoKohler(FakeKohler):
 
     async def _api(self, method: str, url: Any, data: Any) -> Any:
         path = url.path
+        # Queued replies first (`fail_api`), as `FakeKohler` answers them.
+        for suffix, queue in self.api_queue.items():
+            if path.endswith(suffix) and queue:
+                return self._respond(method, url, queue.pop(0))
         if method.lower() == "patch" and path.endswith("/device"):
             self.patches.append((path.split("/")[-2], data))
             return self._respond(method, url, (200, {}))
@@ -421,6 +425,76 @@ async def test_a_stop_is_sent_though_a_message_was_missed(
         blocking=True,
     )
     assert len(kohler.sent("shower")) == 1
+
+
+async def test_a_start_reads_the_state_afresh_though_a_message_was_missed(
+    hass: HomeAssistant, config_entry: MockConfigEntry, kohler: EvoKohler
+) -> None:
+    """The stream is trusted for fifteen minutes between reads, so a missed message must
+    not let ozone into an occupied shower, or a shower into a clean."""
+    rapid = enable(
+        hass, config_entry, "button", f"{EVO_ID}_start_rapid_clean", "spa_rapid"
+    )
+    shower = enable(hass, config_entry, "select", f"{EVO_ID}_evo_shower", "spa_shower")
+    await setup(hass, config_entry)
+
+    # The shower runs, though no message said so.
+    kohler.evo_state["shower"]["standardModeShower"]["showerOn"] = 1
+    with pytest.raises(HomeAssistantError) as refused:
+        await hass.services.async_call(
+            "button", "press", {"entity_id": rapid}, blocking=True
+        )
+    assert refused.value.translation_key == "evocycle_running"
+
+    # A clean runs, though no message said so.
+    kohler.evo_state["shower"]["standardModeShower"]["showerOn"] = 0
+    kohler.evo_state["clean"]["deepClean"]["cleanOn"] = 1
+    with pytest.raises(HomeAssistantError) as refused:
+        await hass.services.async_call(
+            "select",
+            "select_option",
+            {"entity_id": shower, "option": "cycle"},
+            blocking=True,
+        )
+    assert refused.value.translation_key == "evocycle_cleaning"
+
+    # A fault that only the state read reports.
+    kohler.evo_state["clean"]["deepClean"]["cleanOn"] = 0
+    kohler.evo_state["deviceErrorState"] = {
+        "currentDeviceState": "error",
+        "currentErrorCode": 16411,
+    }
+    with pytest.raises(HomeAssistantError) as refused:
+        await hass.services.async_call(
+            "button", "press", {"entity_id": rapid}, blocking=True
+        )
+    assert refused.value.translation_key == "evocycle_fault"
+    assert (kohler.sent("clean"), kohler.sent("shower")) == ([], [])
+
+
+async def test_a_start_or_stop_whose_read_fails_is_refused(
+    hass: HomeAssistant, config_entry: MockConfigEntry, kohler: EvoKohler
+) -> None:
+    """A stop the state doesn't call for reads first; if that read fails, the stop fails
+    too, rather than reporting success with nothing sent."""
+    rapid = enable(
+        hass, config_entry, "button", f"{EVO_ID}_start_rapid_clean", "spa_rapid"
+    )
+    shower = enable(hass, config_entry, "select", f"{EVO_ID}_evo_shower", "spa_shower")
+    await setup(hass, config_entry)
+    state = f"/evo-state/{EVO_ID}"
+
+    for domain, service, data in (
+        ("button", "press", {"entity_id": rapid}),
+        ("select", "select_option", {"entity_id": shower, "option": "standard"}),
+        ("select", "select_option", {"entity_id": shower, "option": "off"}),
+        ("button", "press", {"entity_id": "button.spa_shower_stop_clean"}),
+    ):
+        kohler.fail_api(state, (500, {"message": "Internal Server Error"}))
+        with pytest.raises(HomeAssistantError) as refused:
+            await hass.services.async_call(domain, service, data, blocking=True)
+        assert refused.value.translation_key == "update_failed", (domain, data)
+    assert (kohler.sent("clean"), kohler.sent("shower")) == ([], [])
 
 
 async def test_diagnostics_leave_out_identity_and_the_home_network(

@@ -285,6 +285,11 @@ export class KkpFaucet extends DeviceView {
     if (entityId) void this.stopNow("switch", "turn_off", { entity_id: entityId });
   }
 
+  /** Only the Water switch turns water off, so without it nothing here starts or stops water. */
+  private get controllable(): boolean {
+    return this.has("water");
+  }
+
   private pour(preset: Preset) {
     void this.queued("water", "kohler_konnect", "dispense", { device_id: this.device.id, preset: preset.name });
   }
@@ -313,6 +318,7 @@ export class KkpFaucet extends DeviceView {
 
   private renderBanners() {
     const items = [];
+    if (this.device.disabled_roles.water) items.push(banner("info", t("faucet.water_disabled")));
     if (this.isOn("leak")) {
       items.push(
         banner("danger", t("faucet.leak"), {
@@ -359,7 +365,12 @@ export class KkpFaucet extends DeviceView {
                   ${formatAsked(preset) ?? `${formatNumber(preset.amount, 2)} ${preset.unit}`}
                 </span>
               </div>
-              <button class="pill" aria-describedby="preset-${index}" @click=${() => this.pour(preset)}>
+              <button
+                class="pill"
+                aria-describedby="preset-${index}"
+                ?disabled=${!this.controllable}
+                @click=${() => this.pour(preset)}
+              >
                 ${t("faucet.start")}
               </button>
             </div>`,
@@ -371,12 +382,11 @@ export class KkpFaucet extends DeviceView {
   override render() {
     const dispensing = this.isOn("dispensing");
     const running = dispensing || this.isOn("water") || this.isOn("status");
-    const offline = !this.has("water");
     const main = html`<div class="stage">
       ${this.renderBanners()}
       <kkp-faucet-ring .flow=${dispensing ? "dispensing" : running ? "on" : "off"}></kkp-faucet-ring>
       ${this.renderStatus(running, dispensing)}
-      <button class="pill start" ?disabled=${!running && offline} @click=${running ? this.stop : this.start}>
+      <button class="pill start" ?disabled=${!this.controllable} @click=${running ? this.stop : this.start}>
         ${running ? html`${icon("stop")}${t("faucet.stop")}` : t("faucet.start")}
       </button>
       <div class="modes">

@@ -122,7 +122,7 @@ class _Reply:
         self.url = url
         self._text = body if isinstance(body, str) else json.dumps(body)
 
-    async def text(self) -> str:
+    async def text(self, encoding: str | None = None, errors: str = "strict") -> str:
         return self._text
 
     async def json(self, content_type: str | None = None) -> Any:

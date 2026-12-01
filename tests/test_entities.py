@@ -1351,8 +1351,9 @@ def test_max_temperature_stays_celsius_on_a_metric_account(valve_model):
     from homeassistant.const import UnitOfTemperature
 
     sensor = _max_temperature_sensor(valve_model, 478, "Celsius")
-    # A whole-degree control: 47.8 °C is reported as 48, the nearest settable value.
-    assert sensor.native_value == 48
+    # A whole-degree control shows the highest whole value within the limit: 47.8 °C reads
+    # 47, the Temperature slider's own top, not 48, which would be above it.
+    assert sensor.native_value == 47
     assert sensor.native_unit_of_measurement == UnitOfTemperature.CELSIUS
 
 
@@ -1644,25 +1645,19 @@ def test_max_temperature_is_a_setting_not_a_hardware_ceiling(valve_model):
     assert after.native_value == 118
 
 
-def test_the_slider_does_not_follow_the_scald_limit(valve_model):
-    """The slider matches the app's range, not the valve's current setting.
-
-    Deriving it from `maximumOutletTemperature` would have been the intuitive fix and is the
-    wrong one: the limit is user-configurable, so the slider would silently reshape itself
-    whenever somebody changed a setting in the app — and would have to be rebuilt to widen,
-    since Home Assistant caches an entity's bounds.
-    """
+def test_the_slider_keeps_to_the_lowest_limit_among_the_zones_outlets(valve_model):
+    """Outlets that disagree (a write that failed part-way) cap the slider at the lowest."""
     from custom_components.kohler_konnect.konnect.state import OutletLimits
 
     valve = make_valve(valve_model, [31, 11, 1])
-    # A valve set well below the slider's ceiling.
+    # The zone's second outlet held lower than its first.
     valve.gcs_state.outlet_limits[1] = OutletLimits(1, 16, 200, 1800, 200, 11, 450)
     coordinator = make_coordinator([valve])
     coordinator.temperature_unit = "Fahrenheit"
     number = next(
         e for e in collect("number", coordinator) if "temperature" in e.unique_id
     )
-    assert number.native_max_value == 118, "the slider follows the app, not the valve"
+    assert number.native_max_value == 113
 
 
 def test_favorite_is_us_spelled_but_its_id_is_not(valve_model):
@@ -2235,7 +2230,11 @@ def _seed_valve(client):
     # The seed reads the running edge after applying REST state, as a real valve does.
     valve._was_running = False
     valve._daily_usage_task = None
+    # A state read also tells the zone clock which zones are idle.
+    valve._zone_clock = module.ZoneClock()
     valve.gcs_state = SimpleNamespace(
+        model=SimpleNamespace(zones=[1]),
+        zone_word=lambda zone: None,
         outlet_limits={},
         warmup_mode=None,
         is_running=False,

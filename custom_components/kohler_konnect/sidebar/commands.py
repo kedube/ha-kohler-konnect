@@ -116,7 +116,8 @@ class _LiveFeed:
     """One device screen's live extras, re-sent when they change.
 
     Listens to whatever serves the device now — the account's coordinator, or a product
-    device's own — and finds it again after a reload replaces it. A scald-limit change reaches it
+    device's own — and finds it again after a reload replaces it, or once its entry has
+    loaded, which announces itself as a config entry change. A scald-limit change reaches it
     the same way: the coordinator update that carries it also redraws the Temperature
     number, whose range the debounced re-send then reads.
     """
@@ -168,8 +169,8 @@ class _LiveFeed:
             )
 
     @callback
-    def start(self, ref: DeviceRef) -> Callable[[], None]:
-        """Send now, and keep sending; returns the unsubscribe."""
+    def start(self, ref: DeviceRef | None) -> Callable[[], None]:
+        """Send now if the device is loaded, and keep sending; returns the unsubscribe."""
         unsubscribers = [
             async_dispatcher_connect(
                 self._hass, SIGNAL_CONFIG_ENTRY_CHANGED, self.changed
@@ -201,14 +202,28 @@ def ws_subscribe_device(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Send one device's live extras now, then again whenever they change."""
-    ref = find_device(hass, msg["device_id"])
-    if ref is None:
+    """Send one device's live extras now, then again whenever they change.
+
+    A device of this integration's whose entry is still loading, as just after a restart, is
+    subscribed to as well, and heard from once it loads: Home Assistant's frontend
+    resubscribes after a reconnect but never retries a refusal.
+    """
+    device_id = msg["device_id"]
+    ref = find_device(hass, device_id)
+    if ref is None and not _is_ours(hass, device_id):
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "No such device")
         return
-    feed = _LiveFeed(hass, connection, msg["id"], ref.ha_id)
+    feed = _LiveFeed(hass, connection, msg["id"], device_id)
     connection.send_result(msg["id"])
     connection.subscriptions[msg["id"]] = feed.start(ref)
+
+
+def _is_ours(hass: HomeAssistant, device_id: str) -> bool:
+    """Whether a Home Assistant device is one of this integration's, loaded or not."""
+    device = dr.async_get(hass).async_get(device_id)
+    return device is not None and any(
+        domain == DOMAIN for domain, _ in device.identifiers
+    )
 
 
 def _device(

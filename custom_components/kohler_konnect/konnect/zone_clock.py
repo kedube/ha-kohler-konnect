@@ -6,9 +6,9 @@ flowing, and moving between outlets within the zone does not reset it
 (`docs/protocol/gcs_valve.md` §4.1). Nothing on the wire reports the valve's own clock, so
 this keeps one from the messages it sees.
 
-Timing starts when this process sees the zone start, so a restart or a reconnect
-mid-shower loses it. `forget` drops the clocks rather than guessing, and readers get None
-until the zone next starts.
+A clock starts only on a start this process saw: the zone reported idle, then running. A
+zone first seen already running (at startup, or after `forget` on a reconnect) is not
+timed, and readers get None until it stops and starts again.
 """
 
 from __future__ import annotations
@@ -23,6 +23,8 @@ class ZoneClock:
 
     def __init__(self) -> None:
         self._since: dict[int, float] = {}
+        # Each zone's last known state; absent until reported.
+        self._running: dict[int, bool] = {}
 
     def update(self, flowing: dict[int, bool]) -> None:
         """Apply one valve snapshot: zone -> whether water is running in it.
@@ -32,10 +34,12 @@ class ZoneClock:
         """
         now = time.monotonic()
         for zone, running in flowing.items():
-            if running:
-                self._since.setdefault(zone, now)
-            else:
+            was = self._running.get(zone)
+            self._running[zone] = running
+            if not running:
                 self._since.pop(zone, None)
+            elif was is False:
+                self._since.setdefault(zone, now)
 
     def flowing_for(self, zone: int) -> float | None:
         """Seconds the zone has been running, or None if it is idle or not being timed."""
@@ -43,5 +47,7 @@ class ZoneClock:
         return None if started is None else time.monotonic() - started
 
     def forget(self) -> None:
-        """Drop every clock. After a reconnect the gap makes any duration meaningless."""
+        """Drop every clock and state. After a reconnect the gap makes any duration
+        meaningless, and a zone still running then started at an unknown time."""
         self._since.clear()
+        self._running.clear()

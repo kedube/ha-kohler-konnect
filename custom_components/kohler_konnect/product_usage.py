@@ -11,11 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import time
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from homeassistant.helpers.entity import Entity
-from homeassistant.util import dt as dt_util
 
 from .const import FAUCET_USAGE_REFRESH_INTERVAL
 from .konnect import KohlerClient
@@ -27,6 +26,7 @@ from .water import (
     MonthlyWaterUsage,
     YearlyDurationUsage,
     YearlyWaterUsage,
+    usage_days,
 )
 
 __all__ = ["ProductUsage", "usage_entities"]
@@ -35,10 +35,11 @@ __all__ = ["ProductUsage", "usage_entities"]
 class ProductUsage:
     """One device's usage series: the monthly one for the year, the daily one for the rest.
 
-    Read at most every half hour, and at once when the day turns. The monthly series only
-    adds months that no longer change, so it is read once a month. Each is a window the
-    app's own screens ask for, since nobody has seen these reads take a wider one: this
-    year's months, and a month of days, reaching back far enough for the last seven.
+    Read at most every half hour, and at once when the day turns, locally or in UTC
+    (`usage_days`). The monthly series only adds months that no longer change, so it is
+    read once a month. Each is a window the app's own screens ask for, since nobody has
+    seen these reads take a wider one: this year's months, and a month of days, reaching
+    back far enough for the last seven.
     """
 
     def __init__(self, client: KohlerClient, device_id: str, product: str) -> None:
@@ -49,7 +50,8 @@ class ProductUsage:
         self.usage: dict[str, Any] = {}
         self.usage_daily: dict[str, Any] = {}
         self._fetched_at: float | None = None
-        self._day: date | None = None
+        # The local date and the window's last date at the last read (`usage_days`).
+        self._day: tuple[date, date] | None = None
         self._month: str | None = None
 
     async def async_refresh(self) -> None:
@@ -58,19 +60,19 @@ class ProductUsage:
         Only a rejected sign-in raises (`KohlerClient.async_get_usage`).
         """
         now = time.monotonic()
-        local = dt_util.now().date()
         # Buckets dated in UTC put a US evening's water under tomorrow, so the window ends
-        # on the later of the two dates, as the valve's does (`coordinator._usage_window`).
-        end = max(local, datetime.now(UTC).date())
+        # on the later of the local and UTC dates, as the valve's and faucet's do.
+        day = usage_days()
+        local, end = day
         due = (
             self._fetched_at is None
             or now - self._fetched_at >= FAUCET_USAGE_REFRESH_INTERVAL.total_seconds()
-            or end != self._day
+            or day != self._day
         )
         if not due:
             return
         self._fetched_at = now
-        self._day = end
+        self._day = day
         month = local.strftime("%Y-%m")
         days_from = min(local.replace(day=1), local - timedelta(days=6))
 

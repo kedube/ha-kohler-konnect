@@ -1098,6 +1098,7 @@ var Ke = {
 	"faucet.leak": "Kohler hat ein Leck an dieser Armatur gemeldet.",
 	"faucet.clear_leak": "Zurücksetzen",
 	"faucet.last_dispensed": "Zuletzt {amount} dosiert",
+	"faucet.water_disabled": "Der Schalter „Wasser“ der Armatur ist in Home Assistant deaktiviert. Aktiviere ihn, um das Wasser hier ein- und auszuschalten.",
 	"settings.title": "Einstellungen",
 	"settings.locked_running": "Einstellungen lassen sich nicht ändern, während Wasser läuft.",
 	"settings.defaults": "Standardeinstellungen",
@@ -1367,6 +1368,7 @@ var Ke = {
 	"faucet.leak": "Kohler reported a leak at this faucet.",
 	"faucet.clear_leak": "Clear",
 	"faucet.last_dispensed": "Last dispensed {amount}",
+	"faucet.water_disabled": "The faucet's Water switch is disabled in Home Assistant. Enable it to start and stop water here.",
 	"settings.title": "Settings",
 	"settings.locked_running": "Settings can't be changed while water is running.",
 	"settings.defaults": "Default Settings",
@@ -1636,6 +1638,7 @@ var Ke = {
 	"faucet.leak": "Kohler informó una fuga en esta llave.",
 	"faucet.clear_leak": "Borrar",
 	"faucet.last_dispensed": "Último dispensado: {amount}",
+	"faucet.water_disabled": "El interruptor Agua de la llave está desactivado en Home Assistant. Actívalo para abrir y cerrar el agua desde aquí.",
 	"settings.title": "Configuración",
 	"settings.locked_running": "La configuración no se puede cambiar mientras corre el agua.",
 	"settings.defaults": "Configuración predeterminada",
@@ -1905,6 +1908,7 @@ var Ke = {
 	"faucet.leak": "Kohler ha informado de una fuga en este grifo.",
 	"faucet.clear_leak": "Borrar",
 	"faucet.last_dispensed": "Último dispensado: {amount}",
+	"faucet.water_disabled": "El interruptor Agua del grifo está desactivado en Home Assistant. Actívalo para abrir y cerrar el agua desde aquí.",
 	"settings.title": "Ajustes",
 	"settings.locked_running": "Los ajustes no se pueden cambiar mientras corre el agua.",
 	"settings.defaults": "Ajustes predeterminados",
@@ -2174,6 +2178,7 @@ var Ke = {
 	"faucet.leak": "Kohler a signalé une fuite sur ce robinet.",
 	"faucet.clear_leak": "Effacer",
 	"faucet.last_dispensed": "Dernière distribution : {amount}",
+	"faucet.water_disabled": "L'interrupteur « Eau » du robinet est désactivé dans Home Assistant. Activez-le pour ouvrir et fermer l'eau ici.",
 	"settings.title": "Réglages",
 	"settings.locked_running": "Les réglages ne peuvent pas être modifiés pendant que l'eau coule.",
 	"settings.defaults": "Réglages par défaut",
@@ -2443,6 +2448,7 @@ var Ke = {
 	"faucet.leak": "Kohler ha segnalato una perdita da questo rubinetto.",
 	"faucet.clear_leak": "Cancella",
 	"faucet.last_dispensed": "Ultima erogazione: {amount}",
+	"faucet.water_disabled": "L'interruttore «Acqua» del rubinetto è disattivato in Home Assistant. Attivalo per aprire e chiudere l'acqua da qui.",
 	"settings.title": "Impostazioni",
 	"settings.locked_running": "Le impostazioni non si possono modificare mentre l'acqua scorre.",
 	"settings.defaults": "Impostazioni predefinite",
@@ -2712,6 +2718,7 @@ var Ke = {
 	"faucet.leak": "Kohler heeft een lek bij deze kraan gemeld.",
 	"faucet.clear_leak": "Wissen",
 	"faucet.last_dispensed": "Laatst {amount} gedoseerd",
+	"faucet.water_disabled": "De schakelaar ‘Water’ van de kraan is uitgeschakeld in Home Assistant. Schakel hem in om het water hier aan en uit te zetten.",
 	"settings.title": "Instellingen",
 	"settings.locked_running": "Instellingen kunnen niet worden gewijzigd zolang er water loopt.",
 	"settings.defaults": "Standaardinstellingen",
@@ -2981,6 +2988,7 @@ var Ke = {
 	"faucet.leak": "Kohler zgłosił wyciek przy tym kranie.",
 	"faucet.clear_leak": "Wyczyść",
 	"faucet.last_dispensed": "Ostatnio nalano {amount}",
+	"faucet.water_disabled": "Przełącznik „Woda” kranu jest wyłączony w Home Assistant. Włącz go, aby odkręcać i zakręcać wodę stąd.",
 	"settings.title": "Ustawienia",
 	"settings.locked_running": "Nie można zmieniać ustawień, gdy płynie woda.",
 	"settings.defaults": "Ustawienia domyślne",
@@ -3250,6 +3258,7 @@ var Ke = {
 	"faucet.leak": "A Kohler informou um vazamento nesta torneira.",
 	"faucet.clear_leak": "Limpar",
 	"faucet.last_dispensed": "Última dosagem: {amount}",
+	"faucet.water_disabled": "O interruptor Água da torneira está desativado no Home Assistant. Ative-o para abrir e fechar a água por aqui.",
 	"settings.title": "Configurações",
 	"settings.locked_running": "As configurações não podem ser alteradas enquanto a água estiver aberta.",
 	"settings.defaults": "Configurações padrão",
@@ -3530,6 +3539,7 @@ var Ke = {
 		"faucet.leak": "Kohler har rapporterat en läcka vid den här kranen.",
 		"faucet.clear_leak": "Rensa",
 		"faucet.last_dispensed": "Tappade senast {amount}",
+		"faucet.water_disabled": "Kranens brytare ”Vatten” är inaktiverad i Home Assistant. Aktivera den för att sätta på och stänga av vattnet här.",
 		"settings.title": "Inställningar",
 		"settings.locked_running": "Inställningarna kan inte ändras medan vattnet rinner.",
 		"settings.defaults": "Standardinställningar",
@@ -5432,12 +5442,20 @@ N("kkp-scenes", class extends q {
 		let t = this.entityId(e);
 		t && (this.isOn(e) ? this.stopNow("switch", "turn_off", { entity_id: t }) : this.queued(e, "switch", "turn_on", { entity_id: t }));
 	}
+	simpleStart() {
+		let e = this.entityId("shower");
+		e && this.queued("shower", "switch", "turn_on", { entity_id: e });
+	}
+	stop() {
+		let e = this.entityId("shower");
+		e && this.stopNow("switch", "turn_off", { entity_id: e });
+	}
 	renderTop() {
 		let e = X(this.hass, this.device);
 		if (e === "idle" || e === "offline") return x`<button
         class="simple-start"
         ?disabled=${e === "offline" || !this.has("shower")}
-        @click=${() => this.toggle("shower")}
+        @click=${() => this.simpleStart()}
       >
         ${A("play")}<span>${F("shower.simple_start")}</span>
       </button>`;
@@ -5450,7 +5468,7 @@ N("kkp-scenes", class extends q {
       .tint=${Dt(n, r)}
       .atTemperature=${!1}
       .secondsRemaining=${null}
-      @kkp-stop=${() => this.toggle("shower")}
+      @kkp-stop=${() => this.stop()}
     ></kkp-running>`;
 	}
 	renderSteam() {
@@ -6352,6 +6370,9 @@ N("kkp-faucet", class extends q {
 		let e = this.entityId("water");
 		e && this.stopNow("switch", "turn_off", { entity_id: e });
 	}
+	get controllable() {
+		return this.has("water");
+	}
 	pour(e) {
 		this.queued("water", "kohler_konnect", "dispense", {
 			device_id: this.device.id,
@@ -6373,7 +6394,7 @@ N("kkp-faucet", class extends q {
 	}
 	renderBanners() {
 		let e = [];
-		return this.isOn("leak") && e.push(R("danger", F("faucet.leak"), {
+		return this.device.disabled_roles.water && e.push(R("info", F("faucet.water_disabled"))), this.isOn("leak") && e.push(R("danger", F("faucet.leak"), {
 			label: F("faucet.clear_leak"),
 			onClick: () => void this.roleService("clear_leak", "button", "press")
 		})), this.entity("handle")?.state === "closed" && e.push(R("info", F("faucet.handle_closed"))), this.entity("firmware")?.attributes.in_progress && e.push(R("warning", F("faucet.firmware_downloading"))), e.length ? x`<div class="banners">${e}</div>` : w;
@@ -6408,18 +6429,23 @@ N("kkp-faucet", class extends q {
                   ${$t(e) ?? `${J(e.amount, 2)} ${e.unit}`}
                 </span>
               </div>
-              <button class="pill" aria-describedby="preset-${t}" @click=${() => this.pour(e)}>
+              <button
+                class="pill"
+                aria-describedby="preset-${t}"
+                ?disabled=${!this.controllable}
+                @click=${() => this.pour(e)}
+              >
                 ${F("faucet.start")}
               </button>
             </div>`) : x`<div class="empty">${F("faucet.no_presets")}</div>`}
     `;
 	}
 	render() {
-		let e = this.isOn("dispensing"), t = e || this.isOn("water") || this.isOn("status"), n = !this.has("water"), r = x`<div class="stage">
+		let e = this.isOn("dispensing"), t = e || this.isOn("water") || this.isOn("status"), n = x`<div class="stage">
       ${this.renderBanners()}
       <kkp-faucet-ring .flow=${e ? "dispensing" : t ? "on" : "off"}></kkp-faucet-ring>
       ${this.renderStatus(t, e)}
-      <button class="pill start" ?disabled=${!t && n} @click=${t ? this.stop : this.start}>
+      <button class="pill start" ?disabled=${!this.controllable} @click=${t ? this.stop : this.start}>
         ${t ? x`${A("stop")}${F("faucet.stop")}` : F("faucet.start")}
       </button>
       <div class="modes">
@@ -6431,9 +6457,9 @@ N("kkp-faucet", class extends q {
         </button>
       </div>
       ${this.mode === "dispense" ? this.renderAmounts() : w}
-    </div>`, i = this.statusRegion(F(e ? "status.dispensing" : t ? "status.water_on" : "status.off"));
-		return this.wide ? x`${i}<div class="layout">${r}<div class="sheet">${this.renderPresets()}</div></div>` : x`${i}<div class="layout">
-      ${r}
+    </div>`, r = this.statusRegion(F(e ? "status.dispensing" : t ? "status.water_on" : "status.off"));
+		return this.wide ? x`${r}<div class="layout">${n}<div class="sheet">${this.renderPresets()}</div></div>` : x`${r}<div class="layout">
+      ${n}
       <div class="sheet">
         <button class="sheet-toggle" aria-expanded=${String(this.sheetOpen)} @click=${() => this.sheetOpen = !this.sheetOpen}>
           ${A("chevronDown")}${this.sheetOpen ? F("faucet.see_less") : F("faucet.see_more")}
@@ -7113,10 +7139,11 @@ N("kkp-generic", class extends q {
 						values: n.values
 					}
 				};
-				let i = { ...this.drafts };
-				delete i[e.entry_id], this.drafts = i, this.ctx.toast(F("account.saved")), await this.updateComplete;
-				let a = this.data.entries.indexOf(e);
-				this.renderRoot.querySelectorAll(".group h2")[a]?.focus();
+				let i = Object.entries(this.drafts[e.entry_id] ?? {}).filter(([e, n]) => !(e in t && Object.is(t[e], n))), a = { ...this.drafts };
+				if (i.length ? a[e.entry_id] = Object.fromEntries(i) : delete a[e.entry_id], this.drafts = a, this.ctx.toast(F("account.saved")), i.length) return;
+				await this.updateComplete;
+				let o = this.data.entries.indexOf(e);
+				this.renderRoot.querySelectorAll(".group h2")[o]?.focus();
 			} catch (e) {
 				this.ctx.toast(K(e), "error");
 			} finally {
@@ -7307,8 +7334,12 @@ N("kkp-generic", class extends q {
     `
 		];
 	}
+	figure(e, t) {
+		let n = V(this.hass, e, t);
+		return mt(W(n), String(n?.attributes.unit_of_measurement ?? e.units.volume));
+	}
 	renderCard(e) {
-		let t = W(V(this.hass, e, "water_month")), n = W(V(this.hass, e, "water_today")), r = V(this.hass, e, "water_week")?.attributes.per_day, i = r ? Object.values(r).slice(-7) : [], a = Math.max(...i, 0), o = e.units.volume;
+		let t = V(this.hass, e, "water_week")?.attributes.per_day, n = t ? Object.values(t).slice(-7) : [], r = Math.max(...n, 0);
 		return x`<button class="card" @click=${() => this.ctx.navigate(`/d/${e.id}/usage`)}>
       <div class="top">
         <span class="thumb">${Z(e.kind, e.model)}</span>
@@ -7316,12 +7347,12 @@ N("kkp-generic", class extends q {
         <span class="chev">${A("chevronRight")}</span>
       </div>
       <div class="figures">
-        <div class="figure"><span>${F("home.usage_this_month")}</span><strong>${mt(t, o)}</strong></div>
-        <div class="figure"><span>${F("home.usage_today")}</span><strong>${mt(n, o)}</strong></div>
+        <div class="figure"><span>${F("home.usage_this_month")}</span><strong>${this.figure(e, "water_month")}</strong></div>
+        <div class="figure"><span>${F("home.usage_today")}</span><strong>${this.figure(e, "water_today")}</strong></div>
       </div>
-      ${i.length ? x`<div>
+      ${n.length ? x`<div>
             <div class="spark" aria-hidden="true">
-              ${i.map((e) => x`<i class=${e ? "" : "empty"} style="height:${a ? Math.max(6, e / a * 100) : 6}%"></i>`)}
+              ${n.map((e) => x`<i class=${e ? "" : "empty"} style="height:${r ? Math.max(6, e / r * 100) : 6}%"></i>`)}
             </div>
             <div class="caption" aria-hidden="true">${F("home.usage_last_7_days")}</div>
           </div>` : w}
@@ -7694,6 +7725,9 @@ N("kkp-home", class extends O {
 	async closeEditor(e) {
 		this.open = null, await this.updateComplete, this.renderRoot.querySelector(`[data-key="${e}"]`)?.focus();
 	}
+	async editorShowing(e) {
+		return await this.updateComplete, this.renderRoot.querySelector(`[data-key="${e}"]`)?.getAttribute("aria-expanded") === "true";
+	}
 	async selectOption(e, t) {
 		let n = this.entityId(e);
 		n && (this.closeEditor(e), await this.queued(e, "select", "select_option", {
@@ -7713,7 +7747,7 @@ N("kkp-home", class extends O {
 						body: F("settings.scald_body", { temperature: Y(t, n) }),
 						confirmLabel: F("settings.scald_confirm"),
 						destructive: !0
-					})) return;
+					}) || !await this.editorShowing(e)) return;
 				}
 			}
 			this.closeEditor(e), await this.queued(e, "number", "set_value", {
@@ -7744,7 +7778,7 @@ N("kkp-home", class extends O {
 	selectRow(e, t, n = !1) {
 		let r = this.entity(e);
 		if (!r) return w;
-		let i = Array.isArray(r.attributes.options) ? r.attributes.options : [], a = this.open === e;
+		let i = Array.isArray(r.attributes.options) ? r.attributes.options : [], a = this.open === e && !n;
 		return x`${I({
 			label: t,
 			value: G(this.hass, r),
@@ -7788,7 +7822,7 @@ N("kkp-home", class extends O {
 	numberRow(e, t, n, r = !1) {
 		let i = this.entity(e);
 		if (!i) return w;
-		let a = W(i), o = this.open === e, s = e.includes("temperature"), c = String(i.attributes.unit_of_measurement ?? "");
+		let a = W(i), o = this.open === e && !r, s = e.includes("temperature"), c = String(i.attributes.unit_of_measurement ?? "");
 		return x`${I({
 			label: t,
 			value: n(a, c),
@@ -8166,6 +8200,19 @@ function fn(e, t, n) {
 	});
 }
 function pn(e, t, n) {
+	return e === null || t === n ? e : t === "°C" && n === "°F" ? Math.round(e * 9 / 5 + 32) : t === "°F" && n === "°C" ? Math.round((e - 32) * 5 / 9) : null;
+}
+function mn(e, t, n) {
+	return e.zones.map(({ zone: r, outlets: i }) => {
+		let a = V(n, e, `temperature:${r}`), o = String(a?.attributes?.unit_of_measurement ?? e.units.temperature), s = pn(W(a), o, e.units.temperature);
+		return {
+			zone: r,
+			outlets: i.filter((t) => V(n, e, `outlet:${r}:${t.position}`)?.attributes?.assigned === !0).map((e) => e.position),
+			temperature: un(s, dn(t, r))
+		};
+	});
+}
+function hn(e, t, n) {
 	return e.map((e) => {
 		if (e.zone !== t) return e;
 		let r = e.outlets.includes(n) ? e.outlets.filter((e) => e !== n) : [...e.outlets, n].sort((e, t) => e - t);
@@ -8175,20 +8222,20 @@ function pn(e, t, n) {
 		};
 	});
 }
-function mn(e, t, n, r) {
+function gn(e, t, n, r) {
 	return e.map((e) => e.zone === t ? {
 		...e,
 		temperature: un(n, dn(r, t))
 	} : e);
 }
-function hn(e) {
+function _n(e) {
 	return e.some((e) => e.outlets.length > 0);
 }
-function gn(e) {
+function vn(e) {
 	let t = e.find((e) => e.zone === 1);
-	return hn(e) && t?.temperature !== null && t !== void 0;
+	return _n(e) && t?.temperature !== null && t !== void 0;
 }
-function _n(e, t, n) {
+function yn(e, t, n) {
 	let r = { device_id: e };
 	for (let e of t) {
 		e.temperature !== null && (r[`zone${e.zone}_temperature`] = e.temperature);
@@ -8207,7 +8254,7 @@ N("kkp-shower", class extends q {
 		};
 	}
 	constructor() {
-		super(), this.touched = !1, this.lastStarted = null, this.stage = null, this.stagedFlow = {};
+		super(), this.touched = !1, this.lastStarted = null, this.seenPhase = null, this.stage = null, this.stagedFlow = {};
 	}
 	static {
 		this.styles = [
@@ -8368,7 +8415,9 @@ N("kkp-shower", class extends q {
 		return X(this.hass, this.device);
 	}
 	willUpdate(e) {
-		super.willUpdate(e), this.phase === "idle" ? this.stage && this.touched || (this.stage = fn(this.device, this.live, this.hass)) : (this.stage = null, this.touched = !1);
+		super.willUpdate(e);
+		let t = this.phase, n = t === "idle";
+		t !== this.seenPhase && (n && (this.lastStarted = null), this.seenPhase = t), n ? this.stage && this.touched || (this.stage = fn(this.device, this.live, this.hass)) : (this.stage = null, this.touched = !1, Object.keys(this.stagedFlow).length && (this.stagedFlow = {}));
 	}
 	focusFallback() {
 		return this.renderRoot.querySelector("kkp-running, .simple-start");
@@ -8393,19 +8442,15 @@ N("kkp-shower", class extends q {
 			zone1: this.stagedFlow[1] ?? this.number("flow:1"),
 			zone2: this.stagedFlow[2] ?? this.number("flow:2")
 		};
-		this.lastStarted = e, this.queued("shower", "kohler_konnect", "custom_shower", _n(this.device.id, e, t));
+		this.lastStarted = e, this.queued("shower", "kohler_konnect", "custom_shower", yn(this.device.id, e, t));
 	}
 	resume() {
-		let e = this.device.zones.map((e) => ({
-			zone: e.zone,
-			outlets: e.outlets.filter((t) => this.isOn(`outlet:${e.zone}:${t.position}`)).map((e) => e.position),
-			temperature: this.number(`temperature:${e.zone}`)
-		})), t = this.lastStarted ?? (hn(e) ? e : fn(this.device, this.live, this.hass));
+		let e = mn(this.device, this.live, this.hass), t = vn(e) ? e : this.lastStarted ?? fn(this.device, this.live, this.hass);
 		this.sendShower(t);
 	}
 	toggleOutlet(e, t) {
 		if (this.phase === "idle") {
-			this.touched = !0, this.stage = pn(this.stage ?? [], e, t.position);
+			this.touched = !0, this.stage = hn(this.stage ?? [], e, t.position);
 			return;
 		}
 		let n = `outlet:${e}:${t.position}`, r = this.entityId(n);
@@ -8413,7 +8458,7 @@ N("kkp-shower", class extends q {
 	}
 	setTemperature(e, t) {
 		if (this.phase === "idle") {
-			this.touched = !0, this.stage = mn(this.stage ?? [], e, t, this.live);
+			this.touched = !0, this.stage = gn(this.stage ?? [], e, t, this.live);
 			return;
 		}
 		let n = this.entityId(`temperature:${e}`);
@@ -8520,8 +8565,8 @@ N("kkp-shower", class extends q {
       ${this.phase === "offline" ? R("warning", F("status.offline")) : w}
       ${this.renderHero()}
       ${this.device.zones.map((t) => this.renderZone(t, e))}
-      ${t && hn(n) ? x`<div class="start-bar">
-            <button class="pill filled" ?disabled=${!gn(n)} @click=${() => this.sendShower(n)}>
+      ${t && _n(n) ? x`<div class="start-bar">
+            <button class="pill filled" ?disabled=${!vn(n)} @click=${() => this.sendShower(n)}>
               ${A("play")}${F("shower.start")}
             </button>
           </div>` : w}
@@ -8555,7 +8600,7 @@ N("kkp-shower", class extends q {
 	}
 });
 // src/views/smart-fan.ts
-var vn = /* @__PURE__ */ new Set([
+var bn = /* @__PURE__ */ new Set([
 	"off",
 	"unavailable",
 	"unknown"
@@ -8681,7 +8726,7 @@ N("kkp-smart-fan", class extends q {
 		];
 	}
 	get fanRunning() {
-		return !vn.has(this.entity("fan_state")?.state ?? "off");
+		return !bn.has(this.entity("fan_state")?.state ?? "off");
 	}
 	get lightOn() {
 		return this.isOn("light_state");
@@ -8766,7 +8811,7 @@ N("kkp-smart-fan", class extends q {
 	}
 });
 // src/components/bar-chart.ts
-var yn = [
+var xn = [
 	1,
 	1.5,
 	2,
@@ -8778,18 +8823,18 @@ var yn = [
 	8,
 	10
 ];
-function bn(e, t = 4) {
+function Sn(e, t = 4) {
 	if (!(e > 0)) return {
 		top: t,
 		step: 1
 	};
-	let n = e / t, r = 10 ** Math.floor(Math.log10(n)), i = (yn.find((e) => n / r <= e) ?? 10) * r;
+	let n = e / t, r = 10 ** Math.floor(Math.log10(n)), i = (xn.find((e) => n / r <= e) ?? 10) * r;
 	return {
 		top: i * t,
 		step: i
 	};
 }
-var xn = 0, Sn = class extends O {
+var Cn = 0, wn = class extends O {
 	static {
 		this.properties = {
 			bars: { attribute: !1 },
@@ -8800,7 +8845,7 @@ var xn = 0, Sn = class extends O {
 		};
 	}
 	constructor() {
-		super(), this.gradient = `kk-bars-${++xn}`, this.onWindowKey = (e) => {
+		super(), this.gradient = `kk-bars-${++Cn}`, this.onWindowKey = (e) => {
 			e.key === "Escape" && (this.selected = null);
 		}, this.bars = [], this.ticks = [], this.width = 0, this.selected = null;
 	}
@@ -8894,7 +8939,7 @@ var xn = 0, Sn = class extends O {
 		e.preventDefault();
 	}
 	render() {
-		let e = Math.max(this.width, 240), t = e - 44, n = bn(Math.max(0, ...this.bars.map((e) => e.value ?? 0))), r = t / Math.max(this.bars.length, 1), i = Math.max(3, Math.min(16, r * .42)), a = (e) => 14 + 216 * (1 - e / n.top), o = Array.from({ length: 5 }, (e, t) => t * n.step), s = this.selected, c = s === null ? void 0 : this.bars[s], l = (e) => r * (e + .5);
+		let e = Math.max(this.width, 240), t = e - 44, n = Sn(Math.max(0, ...this.bars.map((e) => e.value ?? 0))), r = t / Math.max(this.bars.length, 1), i = Math.max(3, Math.min(16, r * .42)), a = (e) => 14 + 216 * (1 - e / n.top), o = Array.from({ length: 5 }, (e, t) => t * n.step), s = this.selected, c = s === null ? void 0 : this.bars[s], l = (e) => r * (e + .5);
 		return x`
       <svg
         viewBox="0 0 ${e} ${260}"
@@ -8913,7 +8958,7 @@ var xn = 0, Sn = class extends O {
         </defs>
         ${o.map((e) => S`
             <line class="grid" x1="0" x2=${t} y1=${a(e)} y2=${a(e)} />
-            <text x=${t + 10} y=${a(e) + 4}>${Cn(e)}</text>`)}
+            <text x=${t + 10} y=${a(e) + 4}>${Tn(e)}</text>`)}
         ${this.bars.map((e, t) => {
 			let a = e.value ? Math.max(2, 216 * (e.value / n.top)) : 0;
 			return S`
@@ -8943,38 +8988,38 @@ var xn = 0, Sn = class extends O {
     `;
 	}
 };
-function Cn(e) {
+function Tn(e) {
 	return Number.isInteger(e) ? String(e) : e.toFixed(1);
 }
-N("kkp-bar-chart", Sn);
+N("kkp-bar-chart", wn);
 // src/util/usage.ts
 function $(e) {
 	let [t, n, r] = e.split("-").map(Number);
 	return new Date(t, (n || 1) - 1, r || 1);
 }
-function wn(e, t) {
+function En(e, t) {
 	return t === "volume" ? e.volume : e.minutes;
 }
-function Tn(e, t, n) {
+function Dn(e, t, n) {
 	return t === "volume" ? mt(e, n) : ht(e);
 }
-function En(e, t) {
+function On(e, t) {
 	let n = e.period === "year", r = new Intl.DateTimeFormat(P(), n ? { month: "long" } : {
 		weekday: "short",
 		month: "short",
 		day: "numeric"
 	});
 	return e.buckets.map((n) => {
-		let i = r.format($(n.key)), a = wn(n, t);
+		let i = r.format($(n.key)), a = En(n, t);
 		return {
 			key: n.key,
 			label: i,
 			value: a,
-			tooltip: `${i} · ${Tn(a ?? 0, t, e.unit)}`
+			tooltip: `${i} · ${Dn(a ?? 0, t, e.unit)}`
 		};
 	});
 }
-function Dn(e) {
+function kn(e) {
 	let t = e.buckets;
 	if (e.period === "week") {
 		let e = new Intl.DateTimeFormat(P(), { weekday: "narrow" });
@@ -9003,7 +9048,7 @@ function Dn(e) {
 		label: n.format($(t[e].key))
 	}));
 }
-function On(e) {
+function An(e) {
 	let t = $(e.start), n = $(e.end);
 	if (e.period === "year") return String(t.getFullYear());
 	if (e.period === "month") return new Intl.DateTimeFormat(P(), {
@@ -9017,7 +9062,7 @@ function On(e) {
 	});
 	return r.formatRange ? r.formatRange(t, n) : `${r.format(t)} – ${r.format(n)}`;
 }
-var kn = [
+var jn = [
 	"monday",
 	"tuesday",
 	"wednesday",
@@ -9025,7 +9070,7 @@ var kn = [
 	"friday",
 	"saturday",
 	"sunday"
-], An = /* @__PURE__ */ new Set([
+], Mn = /* @__PURE__ */ new Set([
 	"US",
 	"CA",
 	"MX",
@@ -9033,17 +9078,17 @@ var kn = [
 	"JP",
 	"IL"
 ]);
-function jn(e) {
-	let t = kn.indexOf(e?.first_weekday ?? "");
+function Nn(e) {
+	let t = jn.indexOf(e?.first_weekday ?? "");
 	if (t >= 0) return t;
 	try {
 		let t = new Intl.Locale(e?.language || "en"), n = t.getWeekInfo?.().firstDay ?? t.weekInfo?.firstDay;
-		return n ? n - 1 : An.has(t.maximize().region ?? "") ? 6 : 0;
+		return n ? n - 1 : Mn.has(t.maximize().region ?? "") ? 6 : 0;
 	} catch {
 		return 0;
 	}
 }
-function Mn(e, t) {
+function Pn(e, t) {
 	if (!e) return null;
 	let n = e / (t.toLowerCase().startsWith("gal") ? 40 : 150);
 	return n >= 1 ? Math.round(n) : null;
@@ -9200,7 +9245,7 @@ N("kkp-usage", class extends q {
 		let e = ++this.request;
 		this.loading = !0, this.failed = null;
 		try {
-			let t = await this.ctx.api.usageHistory(this.device.id, this.period, jn(this.hass.locale), this.anchor);
+			let t = await this.ctx.api.usageHistory(this.device.id, this.period, Nn(this.hass.locale), this.anchor);
 			e === this.request && (this.history = t);
 		} catch (t) {
 			e === this.request && (this.failed = K(t));
@@ -9215,7 +9260,7 @@ N("kkp-usage", class extends q {
 		e && !this.loading && (this.anchor = e, this.load());
 	}
 	render() {
-		let e = this.history, t = e?.unit ?? this.device.units.volume, n = (e) => Tn(e ?? null, this.metric, t), r = (e) => e ? this.metric === "volume" ? e.volume : e.minutes : null, i = this.metric === "volume" && this.period !== "week" ? Mn(e?.total.volume ?? null, t) : null;
+		let e = this.history, t = e?.unit ?? this.device.units.volume, n = (e) => Dn(e ?? null, this.metric, t), r = (e) => e ? this.metric === "volume" ? e.volume : e.minutes : null, i = this.metric === "volume" && this.period !== "week" ? Pn(e?.total.volume ?? null, t) : null;
 		return x`
       <kkp-tabs
         .items=${[
@@ -9240,7 +9285,7 @@ N("kkp-usage", class extends q {
         <button aria-label=${F("usage.previous")} ?disabled=${!e?.previous} @click=${() => this.page(e?.previous ?? null)}>
           ${A("back")}
         </button>
-        <span aria-live="polite">${e ? On(e) : "—"}</span>
+        <span aria-live="polite">${e ? An(e) : "—"}</span>
         <button aria-label=${F("usage.next")} ?disabled=${!e?.next} @click=${() => this.page(e?.next ?? null)}>
           ${A("chevronRight")}
         </button>
@@ -9261,9 +9306,9 @@ N("kkp-usage", class extends q {
             <button class="pill" @click=${() => this.load()}>${F("usage.retry")}</button>
           </div>` : x`<div class="chart ${this.loading ? "loading" : ""}" aria-busy=${String(this.loading)}>
             <kkp-bar-chart
-              .bars=${e ? En(e, this.metric) : []}
-              .ticks=${e ? Dn(e) : []}
-              caption=${`${F("usage.title")} · ${e ? On(e) : ""}`}
+              .bars=${e ? On(e, this.metric) : []}
+              .ticks=${e ? kn(e) : []}
+              caption=${`${F("usage.title")} · ${e ? An(e) : ""}`}
             ></kkp-bar-chart>
           </div>`}
       ${i && i >= 2 ? x`<div class="equivalent">${A("water")}${F("usage.equivalent_bath", { count: i })}</div>` : w}
@@ -9273,8 +9318,8 @@ N("kkp-usage", class extends q {
 	}
 });
 // src/kohler-konnect-panel.ts
-var Nn = 980;
-function Pn(e) {
+var Fn = 980;
+function In(e) {
 	let t = e.split("/").filter(Boolean);
 	if (t[0] === "d" && t[1]) {
 		let e = t[2] ?? "controls";
@@ -9285,7 +9330,7 @@ function Pn(e) {
 	}
 	return t[0] === "usage" || t[0] === "account" ? { home: t[0] } : { home: "devices" };
 }
-var Fn = class extends O {
+var Ln = class extends O {
 	static {
 		this.properties = {
 			hass: { attribute: !1 },
@@ -9456,7 +9501,7 @@ var Fn = class extends O {
 	}
 	connectedCallback() {
 		super.connectedCallback(), this.observer = new ResizeObserver((e) => {
-			let t = e[0].contentRect.width >= Nn;
+			let t = e[0].contentRect.width >= Fn;
 			t !== this.wide && (this.wide = t);
 		}), this.observer.observe(this), this.hass && !this.unsubscribeDevices && this.subscribe();
 	}
@@ -9482,7 +9527,7 @@ var Fn = class extends O {
 		}), this.unsubscribeDevices.catch((e) => this.toast(String(e?.message ?? e), "error"));
 	}
 	followDevice() {
-		let { deviceId: e } = Pn(this.route?.path ?? "");
+		let { deviceId: e } = In(this.route?.path ?? "");
 		this.liveSubscription?.deviceId !== e && (this.dropLive(), e && this.hass && (this.liveSubscription = {
 			deviceId: e,
 			unsubscribe: this.api.subscribeDevice(e, (t) => {
@@ -9593,7 +9638,7 @@ var Fn = class extends O {
 	}
 	render() {
 		if (!this.hass) return w;
-		let e = Pn(this.route?.path ?? ""), t = this.data ? e.deviceId ? this.renderDevice(e.deviceId, e.screen ?? "controls") : x`<div class="page">
+		let e = In(this.route?.path ?? ""), t = this.data ? e.deviceId ? this.renderDevice(e.deviceId, e.screen ?? "controls") : x`<div class="page">
             <kkp-home
               .hass=${this.hass}
               .data=${this.data}
@@ -9629,5 +9674,5 @@ var Fn = class extends O {
     `;
 	}
 };
-N("kohler-konnect-panel", Fn);
-export { Fn as KohlerKonnectPanel, Pn as parseRoute };
+N("kohler-konnect-panel", Ln);
+export { Ln as KohlerKonnectPanel, In as parseRoute };

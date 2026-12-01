@@ -516,6 +516,46 @@ async def test_an_unknown_device_is_refused(
     assert not result["success"]
     assert result["error"]["code"] == "not_found"
 
+    # Nor is another integration's device.
+    other = MockConfigEntry(domain="other")
+    other.add_to_hass(hass)
+    stranger = dr.async_get(hass).async_get_or_create(
+        config_entry_id=other.entry_id, identifiers={("other", VALVE_ID)}
+    )
+    await client.send_json_auto_id(
+        {"type": f"{DOMAIN}/subscribe_device", "device_id": stranger.id}
+    )
+    async with asyncio.timeout(5):
+        result = await client.receive_json()
+    assert result["error"]["code"] == "not_found"
+
+
+async def test_a_device_screen_open_while_its_account_loads_hears_once_it_has(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    kohler: ShowerKohler,
+    hass_ws_client: Any,
+) -> None:
+    """As after a restart: the device is registered, and its entry not yet loaded."""
+    await serve_http(hass)
+    await setup(hass, config_entry)
+    valve_id = ha_device_id(hass, VALVE_ID)
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id(
+        {"type": f"{DOMAIN}/subscribe_device", "device_id": valve_id}
+    )
+    async with asyncio.timeout(5):
+        result = await client.receive_json()
+    assert result["success"], result
+
+    await setup(hass, config_entry)
+    live = await event_where(client, hass, lambda e: e["device_id"] == valve_id)
+    assert live["default_shower"]["refused_because"] is None
+    assert live["stream_connected"] is True
+
 
 async def test_the_panel_hears_a_rename_and_the_option_going_off(
     hass: HomeAssistant,
@@ -766,6 +806,38 @@ async def test_a_week_starts_on_the_first_weekday_asked_for(
     assert (monday["start"], monday["end"]) == ("2026-10-26", "2026-11-01")
     assert monday["buckets"][0]["volume"] == 45.5
     assert monday["total"]["volume"] == 75.5
+
+
+async def test_a_week_ending_today_keeps_this_evenings_shower(
+    hass: HomeAssistant,
+    evening: None,
+    config_entry: MockConfigEntry,
+    kohler: PanelKohler,
+    hass_ws_client: Any,
+) -> None:
+    kohler.used[VALVE_ID] = dict(USED)
+    await serve_http(hass)
+    await setup(hass, config_entry)
+    client = await hass_ws_client(hass)
+    valve = ha_device_id(hass, VALVE_ID)
+    thursday = 3
+
+    held = await charted(client, valve, "week", week_start=thursday)
+    assert (held["start"], held["end"]) == ("2026-10-22", "2026-10-28")
+    # Filed under the 29th, its UTC date, and still today's.
+    assert by_key(held)["2026-10-28"]["volume"] == 30.0
+    assert held["total"]["volume"] == 75.5
+
+    # Before the integration holds the daily series, the week is read from Kohler: through
+    # tomorrow, so the shower is there to count.
+    account(hass, config_entry).valves[0].usage_daily = {}
+    reads = len(kohler.usage_reads())
+    read = await charted(client, valve, "week", week_start=thursday)
+    assert kohler.usage_reads()[reads:] == [
+        ("gcs-usage", "DAY", "2026-10-22", "2026-10-29")
+    ]
+    assert read["buckets"] == held["buckets"]
+    assert read["total"] == held["total"]
 
 
 async def test_paging_stays_between_the_valves_registration_and_today(

@@ -307,3 +307,66 @@ describe("the wheel", () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });
+
+describe("a faucet whose Water switch is disabled", () => {
+  const DISPENSING = "binary_sensor.kitchen_dispensing";
+
+  async function faucet(enabled: boolean) {
+    const calls: Record<string, unknown>[] = [];
+    const view = document.createElement("kkp-faucet") as KkpFaucet;
+    view.hass = {
+      states: {
+        [WATER]: { entity_id: WATER, state: "off", attributes: {}, last_changed: "", last_updated: "" } as HassEntity,
+        [DISPENSING]: { entity_id: DISPENSING, state: "on", attributes: {}, last_changed: "", last_updated: "" } as HassEntity,
+      },
+    } as unknown as HomeAssistant;
+    view.device = {
+      id: "dev_faucet",
+      entry_id: "entry",
+      kind: "faucet",
+      name: "Kitchen",
+      units: { temperature: "°F", volume: "gal", dispense: "fl oz" },
+      zones: [],
+      capabilities: { presets: [{ name: "Kettle", amount: 56, unit: "fl oz" }] },
+      roles: enabled ? { water: WATER, dispensing: DISPENSING } : { dispensing: DISPENSING },
+      disabled_roles: enabled ? {} : { water: WATER },
+      untested: [],
+    } as unknown as DeviceDescriptor;
+    view.ctx = {
+      api: {
+        service: async (_domain: string, _service: string, data: Record<string, unknown>) => void calls.push(data),
+        queue: () => ({
+          enqueue: (_key: string, run: () => Promise<unknown>) => run(),
+          stop: (run: () => Promise<unknown>) => run(),
+        }),
+      },
+      admin: true,
+      wide: true,
+      navigate: () => {},
+      toast: vi.fn(),
+      confirm: async () => true,
+    } as unknown as PanelContext;
+    view.wide = true;
+    document.body.append(view);
+    await settle(view);
+    const root = view.shadowRoot!;
+    return {
+      stop: root.querySelector<HTMLButtonElement>(".start")!,
+      preset: root.querySelector<HTMLButtonElement>(".preset .pill")!,
+      banner: root.querySelector(".banners")?.textContent?.trim() ?? "",
+    };
+  }
+
+  it("offers no Stop that can't stop, and no preset to start what it couldn't stop", async () => {
+    const { stop, preset, banner } = await faucet(false);
+    expect(stop.textContent?.trim()).toBe("Stop");
+    expect(stop.disabled).toBe(true);
+    expect(preset.disabled).toBe(true);
+    expect(banner).toBe("The faucet's Water switch is disabled in Home Assistant. Enable it to start and stop water here.");
+  });
+
+  it("stops and pours with the switch enabled", async () => {
+    const { stop, preset, banner } = await faucet(true);
+    expect([stop.disabled, preset.disabled, banner]).toEqual([false, false, ""]);
+  });
+});

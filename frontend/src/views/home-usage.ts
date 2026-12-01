@@ -110,15 +110,20 @@ export class KkpHomeUsage extends LitElement {
     `,
   ];
 
+  /** A usage sensor's figure in the unit Home Assistant shows it in, which can differ from the account's. */
+  private figure(device: DeviceDescriptor, role: string): string {
+    const entity = entityFor(this.hass, device, role);
+    return formatVolume(numericState(entity), String(entity?.attributes.unit_of_measurement ?? device.units.volume));
+  }
+
   private renderCard(device: DeviceDescriptor) {
-    const month = numericState(entityFor(this.hass, device, "water_month"));
-    const today = numericState(entityFor(this.hass, device, "water_today"));
+    // `per_day` stays in the account's unit, as attributes aren't converted; the bars are
+    // drawn against their own highest and carry no unit, so that doesn't change them.
     const perDay = entityFor(this.hass, device, "water_week")?.attributes.per_day as
       | Record<string, number>
       | undefined;
     const days = perDay ? Object.values(perDay).slice(-7) : [];
     const max = Math.max(...days, 0);
-    const unit = device.units.volume;
     return html`<button class="card" @click=${() => this.ctx.navigate(`/d/${device.id}/usage`)}>
       <div class="top">
         <span class="thumb">${productArt(device.kind, device.model)}</span>
@@ -126,8 +131,8 @@ export class KkpHomeUsage extends LitElement {
         <span class="chev">${icon("chevronRight")}</span>
       </div>
       <div class="figures">
-        <div class="figure"><span>${t("home.usage_this_month")}</span><strong>${formatVolume(month, unit)}</strong></div>
-        <div class="figure"><span>${t("home.usage_today")}</span><strong>${formatVolume(today, unit)}</strong></div>
+        <div class="figure"><span>${t("home.usage_this_month")}</span><strong>${this.figure(device, "water_month")}</strong></div>
+        <div class="figure"><span>${t("home.usage_today")}</span><strong>${this.figure(device, "water_today")}</strong></div>
       </div>
       ${days.length
         ? html`<div>

@@ -73,10 +73,11 @@ def zone_temperature_range(
 ) -> tuple[float, float]:
     """A zone's setpoint range in the account's unit: the floor and the scald limit.
 
-    Read live from the zone's first outlet: its ``minimumOutletTemperature``
-    (`_whole_floor`) and current ``maximumOutletTemperature`` (`_whole_ceiling`). Before
-    the valve reports them, 59 °F and the top of the app's Max Temperature. Shared by the
-    Temperature number and the sidebar panel, which stages showers inside it.
+    Read live: the floor from the zone's first outlet's ``minimumOutletTemperature``
+    (`_whole_floor`), the top from the lowest ``maximumOutletTemperature`` among its
+    outlets (`GcsState.zone_scald_limit`, `_whole_ceiling`). Before the valve reports them,
+    59 °F and the top of the app's Max Temperature. Shared by the Temperature number and
+    the sidebar panel, which stages showers inside it.
     """
     fahrenheit = temperature_unit.lower().startswith("f")
     try:
@@ -95,7 +96,7 @@ def zone_temperature_range(
     else:
         floor = float(round(unit_to_celsius(ZONE_TEMPERATURE_MIN_F, "Fahrenheit")))
 
-    high = None if limits is None else limits.maximum_temperature_tenths
+    high = valve.gcs_state.zone_scald_limit(zone)
     if high:
         ceiling = max(float(_whole_ceiling(high, temperature_unit)), floor)
     elif fahrenheit:
@@ -103,6 +104,17 @@ def zone_temperature_range(
     else:
         ceiling = _celsius_ceiling(UI_TEMPERATURE_MAX_F)
     return floor, ceiling
+
+
+def zone_flow_minimum(valve: Valve, zone: int) -> float:
+    """The lowest flow percent ``zone`` accepts: its first outlet's minimum, as a whole
+    percent of its ceiling. The Flow number's bottom; `custom_shower` keeps to it too."""
+    state = valve.gcs_state
+    if state is None or zone not in valve.model.zones:
+        return FLOW_BYTE_MIN / FLOW_PER_PERCENT
+    low, high = state.zone_flow_limits(zone)
+    # Ceiling: the bound must not sit below what the valve accepts.
+    return math.ceil(flow_byte_to_percent(low, high))
 
 
 def _whole_floor(tenths: int, temperature_unit: str) -> int:
@@ -237,10 +249,17 @@ class ZoneTemperatureNumber(ZoneNumberBase):
         if word is None:
             return {}
         reported = self._display(word.temperature_celsius)
+        # In tenths where the limit is known: whole degrees round 47.7 °C up to 48.
+        limit = self._valve.gcs_state.zone_scald_limit(self._zone)
+        above = (
+            round(word.temperature_celsius * 10) > limit
+            if limit
+            else reported > self.native_max_value
+        )
         return {
             "reported_temperature": reported,
             "cold": reported < self._floor,
-            "out_of_range": reported > self.native_max_value,
+            "out_of_range": above,
         }
 
     async def async_set_native_value(self, value: float) -> None:
@@ -318,13 +337,7 @@ class ZoneFlowNumber(ZoneNumberBase):
     @property
     def native_min_value(self) -> float:
         """The valve's minimum for this zone, read live: limits can arrive after setup."""
-        limits = self._flow_limits()
-        if limits is None:
-            return FLOW_BYTE_MIN / FLOW_PER_PERCENT
-        low, high = limits
-        # Ceiling: a half-percent bound would put every whole step on a .5, and the bound
-        # must not sit below what the valve accepts.
-        return math.ceil(flow_byte_to_percent(low, high))
+        return zone_flow_minimum(self._valve, self._zone)
 
     @property
     def native_max_value(self) -> float:
@@ -425,6 +438,20 @@ class _OutletTemperatureNumber(KohlerValveEntity, NumberEntity):
         return limits[min(limits)] if limits else None
 
     @property
+    def _lowest_maximum(self) -> int | None:
+        """The lowest Max Temperature any outlet holds, which every valve write keeps to.
+
+        Outlets differ only after a write fails part-way.
+        """
+        limits = self._state.outlet_limits if self._state else {}
+        held = [
+            record.maximum_temperature_tenths
+            for record in limits.values()
+            if record.maximum_temperature_tenths
+        ]
+        return min(held, default=None)
+
+    @property
     def available(self) -> bool:
         return super().available and self._limits is not None
 
@@ -454,10 +481,14 @@ class OutletMaxTemperatureNumber(_OutletTemperatureNumber):
 
     @property
     def native_value(self) -> float | None:
-        limits = self._limits
-        return (
-            None if limits is None else self._display(limits.maximum_temperature_tenths)
-        )
+        """The limit as the highest whole value within it, as the Temperature top shows it.
+
+        47.7 °C reads 47 °C, not 48, which would sit above both this entity's own top and
+        the Temperature slider's.
+        """
+        if self._limits is None:
+            return None
+        return self._ceiling(self._lowest_maximum)
 
     async def async_set_native_value(self, value: float) -> None:
         tenths = self._tenths(value)
@@ -513,19 +544,13 @@ class OutletDefaultTemperatureNumber(_OutletTemperatureNumber):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """The highest value this entity will accept (`_whole_ceiling` of the limit)."""
-        limits = self._limits
-        return {
-            "scald_limit": None
-            if limits is None
-            else self._ceiling(limits.maximum_temperature_tenths)
-        }
+        return {"scald_limit": self._ceiling(self._lowest_maximum)}
 
     async def async_set_native_value(self, value: float) -> None:
         # Checked here too so the message uses this entity's units and setting names.
         # ⚠️ Compare in tenths, as written: whole display degrees round 47.7 up to 48.
         tenths = self._tenths(value)
-        limits = self._limits
-        maximum = None if limits is None else limits.maximum_temperature_tenths
+        maximum = self._lowest_maximum
         if maximum is not None and tenths > maximum:
             unit = self.native_unit_of_measurement
             raise HomeAssistantError(

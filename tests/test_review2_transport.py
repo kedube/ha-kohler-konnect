@@ -231,7 +231,7 @@ class _Reply:
     async def __aexit__(self, *exc: object) -> bool:
         return False
 
-    async def text(self) -> str:
+    async def text(self, encoding: str | None = None, errors: str = "strict") -> str:
         return self._body
 
 

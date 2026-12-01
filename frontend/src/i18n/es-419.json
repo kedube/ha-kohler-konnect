@@ -95,6 +95,7 @@
   "faucet.leak": "Kohler informó una fuga en esta llave.",
   "faucet.clear_leak": "Borrar",
   "faucet.last_dispensed": "Último dispensado: {amount}",
+  "faucet.water_disabled": "El interruptor Agua de la llave está desactivado en Home Assistant. Actívalo para abrir y cerrar el agua desde aquí.",
   "settings.title": "Configuración",
   "settings.locked_running": "La configuración no se puede cambiar mientras corre el agua.",
   "settings.defaults": "Configuración predeterminada",

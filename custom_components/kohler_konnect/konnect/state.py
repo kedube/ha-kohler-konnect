@@ -637,6 +637,25 @@ class GcsState:
                 return changed
         return False
 
+    def zone_scald_limit(self, zone: int) -> int | None:
+        """A zone's Max Temperature in tenths of °C: the lowest any of its outlets holds.
+
+        The lowest, so outlets left apart by a part-failed write are held to the stricter
+        limit. None until an outlet reports one, or for a zone the model lacks.
+        """
+        try:
+            count = self.model.outlets_in_zone(zone)
+        except ValueError:
+            return None
+        held = [
+            limits.maximum_temperature_tenths
+            for outlet in range(1, count + 1)
+            if (limits := self.outlet_limits.get(self.model.outlet_id(zone, outlet)))
+            is not None
+            and limits.maximum_temperature_tenths
+        ]
+        return min(held, default=None)
+
     def zone_flow_limits(self, zone: int) -> tuple[int, int]:
         """Flow bounds for a zone as byte values, falling back to the constants.
 

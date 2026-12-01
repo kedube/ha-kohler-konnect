@@ -152,6 +152,7 @@ function buildValve(spec: ValveSpec, states: Record<string, HassEntity>): SimVal
     const suffix = multi ? `_${z.zone}` : "";
     z.outlets.forEach((o, i) => {
       add(`outlet:${z.zone}:${i + 1}`, `switch.${slug}_${slugify(o.name)}${suffix}`, "off", {
+        assigned: false,
         outlet_type: o.code,
         outlet_type_name: o.name,
         outlet_variant: o.variant,

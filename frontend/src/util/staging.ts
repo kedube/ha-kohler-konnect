@@ -49,6 +49,41 @@ export function defaultStage(
   });
 }
 
+/**
+ * A temperature Home Assistant shows in ``shown``, in the account's unit as `custom_shower`
+ * takes it: whole degrees, the Temperature number's step.
+ */
+export function accountTemperature(value: number | null, shown: string, account: string): number | null {
+  if (value === null || shown === account) return value;
+  if (shown === "°C" && account === "°F") return Math.round((value * 9) / 5 + 32);
+  if (shown === "°F" && account === "°C") return Math.round(((value - 32) * 5) / 9);
+  return null;
+}
+
+/**
+ * What a paused valve resumes: the outlets it still holds (each outlet switch's
+ * `assigned`, as the switches read off while paused) at each zone's current temperature,
+ * in the account's unit.
+ */
+export function pausedStage(
+  device: DeviceDescriptor,
+  live: DeviceLive | undefined,
+  hass: HomeAssistant | undefined,
+): StagedZone[] {
+  return device.zones.map(({ zone, outlets }) => {
+    const entity = entityFor(hass, device, `temperature:${zone}`);
+    const unit = String(entity?.attributes?.unit_of_measurement ?? device.units.temperature);
+    const temperature = accountTemperature(numericState(entity), unit, device.units.temperature);
+    return {
+      zone,
+      outlets: outlets
+        .filter((o) => entityFor(hass, device, `outlet:${zone}:${o.position}`)?.attributes?.assigned === true)
+        .map((o) => o.position),
+      temperature: clampTemperature(temperature, boundsFor(live, zone)),
+    };
+  });
+}
+
 export function toggleStagedOutlet(
   stage: StagedZone[],
   zone: number,

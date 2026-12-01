@@ -326,6 +326,69 @@ async def test_a_failed_read_shows_unavailable_and_a_rejected_sign_in_asks_again
     assert [flow["context"]["source"] for flow in flows] == ["reauth"]
 
 
+async def test_a_read_out_across_an_unload_asks_nobody_to_sign_in(
+    hass: HomeAssistant, config_entry: MockConfigEntry, kohler: FakeKohler
+) -> None:
+    """Its token may have been redeemed by the next setup already: no reason to ask the
+    owner to sign in, as the account's own sign-in failures after unload don't."""
+    await setup(hass, config_entry)
+    device = toy(hass, config_entry)
+    gate = asyncio.Event()
+    read = device.async_read
+
+    async def held_read() -> dict[str, Any]:
+        await gate.wait()
+        return await read()
+
+    device.async_read = held_read  # type: ignore[method-assign]
+    refresh = hass.async_create_task(device.async_refresh())
+    await asyncio.sleep(0)
+    try:
+        assert await hass.config_entries.async_unload(config_entry.entry_id)
+        assert device.account.closed
+        device.failure = InvalidCredentials("refresh token rejected")
+    finally:
+        gate.set()
+    await refresh
+    await hass.async_block_till_done()
+    assert hass.config_entries.flow.async_progress_by_handler(DOMAIN) == []
+
+
+async def test_a_dropped_stream_brings_the_quicker_pace_in_at_once(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    kohler: FakeKohler,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Heard on the stream, a device is read every fifteen minutes. Once the stream
+    drops, the read already due at that pace would leave it unread for as long."""
+    await setup(hass, config_entry)
+    device = toy(hass, config_entry)
+    FakeMqttClient.instances[-1].deliver(
+        {
+            "deviceid": TOY_ID,
+            "sku": "TOY",
+            "data": {"code": "TOY_STS", "attributes": [{"level": 7}]},
+        }
+    )
+    await hass.async_block_till_done()
+    # A read at the slower pace, which schedules the next fifteen minutes on.
+    await device.async_refresh()
+    assert device.update_interval == ToyCoordinator.heard_poll_interval
+    reads = device.reads
+
+    # As the account tells it of a drop; the stream itself would reconnect at once.
+    device.async_stream_disconnected()
+    await hass.async_block_till_done()
+    assert device.update_interval == ToyCoordinator.poll_interval
+    assert device.reads == reads + 1
+
+    freezer.tick(ToyCoordinator.poll_interval)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert device.reads == reads + 2
+
+
 async def test_diagnostics_report_it_beside_the_faucet(
     hass: HomeAssistant, config_entry: MockConfigEntry, kohler: FakeKohler
 ) -> None:

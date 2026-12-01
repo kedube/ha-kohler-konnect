@@ -95,6 +95,7 @@
   "faucet.leak": "Kohler hat ein Leck an dieser Armatur gemeldet.",
   "faucet.clear_leak": "Zurücksetzen",
   "faucet.last_dispensed": "Zuletzt {amount} dosiert",
+  "faucet.water_disabled": "Der Schalter „Wasser“ der Armatur ist in Home Assistant deaktiviert. Aktiviere ihn, um das Wasser hier ein- und auszuschalten.",
   "settings.title": "Einstellungen",
   "settings.locked_running": "Einstellungen lassen sich nicht ändern, während Wasser läuft.",
   "settings.defaults": "Standardeinstellungen",

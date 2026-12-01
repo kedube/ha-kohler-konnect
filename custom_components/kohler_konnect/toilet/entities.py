@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Awaitable, Callable, Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from homeassistant.components.binary_sensor import (
@@ -52,6 +52,7 @@ from ..konnect.toilet import (
 )
 from ..product_base import ProductEntity, UntestedControl
 from ..product_usage import usage_entities
+from ..water import BorrowsTomorrow
 from .coordinator import ToiletCoordinator
 
 __all__ = ["toilet_entities"]
@@ -113,10 +114,12 @@ class ToiletReading(_ToiletEntity, BinarySensorEntity):
         return self._read(self.coordinator)
 
 
-class ToiletCount(_ToiletEntity, SensorEntity):
+class ToiletCount(_ToiletEntity, SensorEntity, BorrowsTomorrow):
     """Today's count of one thing from the daily usage series: flushes, washes, dryer runs.
 
     Each part that adds to it is an attribute: full and eco flushes, front and rear washes.
+    Today's bucket is found as the water totals find it, tomorrow's UTC one standing in
+    while today's own is empty (`BorrowsTomorrow`).
     """
 
     _attr_state_class = SensorStateClass.TOTAL
@@ -127,27 +130,36 @@ class ToiletCount(_ToiletEntity, SensorEntity):
         if what == "power":
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    def _part(self, field: str) -> float | int | None:
-        bucket = day_bucket(
-            self.coordinator.usage_daily, dt_util.now().date().isoformat()
-        )
-        if bucket is None:
+    def _counts(self) -> tuple[dict[str, float | int | None], float]:
+        """Each part today, by its name, and how much of their total yesterday counted."""
+        usage = self.coordinator.usage_daily
+        local_today = dt_util.now().date()
+        utc_today = datetime.now(UTC).date()
+        buckets = {
+            day: bucket
+            for day in {local_today, utc_today}
+            if (bucket := day_bucket(usage, day.isoformat())) is not None
+        }
+        figures = {day: self._total(bucket) for day, bucket in buckets.items()}
+        day, _, counted = self._today(figures, local_today, utc_today)
+        if (bucket := buckets.get(day)) is None:
             # No bucket for today: nothing counted yet, if the series was read at all.
-            return 0 if self.coordinator.usage_daily else None
-        value = bucket.get(field)
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or (isinstance(value, float) and not math.isfinite(value))
-        ):
-            return None
-        return int(value) if float(value).is_integer() else value
+            return dict.fromkeys(self._parts, 0 if usage else None), 0.0
+        parts = {name: _count(bucket.get(field)) for name, field in self._parts.items()}
+        return parts, counted
+
+    def _total(self, bucket: Mapping[str, Any]) -> float:
+        counts = (_count(bucket.get(field)) for field in self._parts.values())
+        return float(sum(count for count in counts if count is not None))
 
     @property
     def native_value(self) -> float | int | None:
-        parts = [self._part(field) for field in self._parts.values()]
-        numbers = [part for part in parts if part is not None]
-        return sum(numbers) if numbers else None
+        parts, counted = self._counts()
+        numbers = [part for part in parts.values() if part is not None]
+        if not numbers:
+            return None
+        # To nine places: fractional parts, less what yesterday counted, carry float noise.
+        return _count(round(sum(numbers) - counted, 9))
 
     @property
     def last_reset(self) -> datetime:
@@ -155,9 +167,12 @@ class ToiletCount(_ToiletEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        if len(self._parts) < 2:
-            return None
-        return {name: self._part(field) for name, field in self._parts.items()}
+        parts, counted = self._counts()
+        attributes: dict[str, Any] = parts if len(self._parts) > 1 else {}
+        if counted:
+            # Left out of today because yesterday already counted it.
+            attributes["counted_yesterday"] = _count(counted)
+        return attributes or None
 
 
 class ToiletActivity(_ToiletEntity, SensorEntity):
@@ -223,6 +238,17 @@ class ToiletFirmwareUpdate(_ToiletEntity, UpdateEntity):
         if check is not None and check.available and check.latest:
             return check.latest
         return self.installed_version
+
+
+def _count(value: Any) -> float | int | None:
+    """A bucket's figure, whole when it is one; None for anything but a finite number."""
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or (isinstance(value, float) and not math.isfinite(value))
+    ):
+        return None
+    return int(value) if float(value).is_integer() else value
 
 
 def _heat(value: Any) -> str | None:

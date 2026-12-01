@@ -25,8 +25,6 @@ from .conftest import make_controller, make_coordinator, make_valve
 from .test_entities import _seed_valve
 from .test_review_lifecycle import _collect, _writes
 
-COORDINATOR = "custom_components.kohler_konnect.coordinator"
-
 
 # --------------------------------------------------------------------------- #
 # What a REST reply keeps
@@ -298,7 +296,8 @@ async def test_a_usage_read_runs_to_the_later_of_the_local_and_utc_dates(
             return fixed if tz in (None, UTC) else fixed.astimezone(tz)
 
     monkeypatch.setattr(dt_util, "DEFAULT_TIME_ZONE", local)
-    monkeypatch.setattr(f"{COORDINATOR}.datetime", _Pinned)
+    # The read window is `water.usage_window`, shared with the products.
+    monkeypatch.setattr("custom_components.kohler_konnect.water.datetime", _Pinned)
     monkeypatch.setattr(
         dt_util, "now", lambda time_zone=None: fixed.astimezone(time_zone or local)
     )

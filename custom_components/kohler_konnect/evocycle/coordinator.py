@@ -7,7 +7,9 @@ and the stored defaults at setup, after a reconnect and on the product's slow cl
 Its commands run water and ozone, so they follow the app's interlocks and add two of
 their own (§7.2, §7.6): an ozone clean never starts while the shower runs, nothing starts
 that the shower's fault stops in the app, and a shower never goes out with a temperature
-or flow of 0. Settings changes go one at a time, each from a fresh read (`write_lock`).
+or flow of 0. Each start is checked against the state read afresh as well as the one held,
+since a message can be missed. Settings changes go one at a time, each from a fresh read
+(`write_lock`).
 """
 
 from __future__ import annotations
@@ -223,35 +225,57 @@ class EvoCycleCoordinator(ProductCoordinator):
             translation_placeholders={"name": self.device_name, **placeholders},
         )
 
-    def _refuse_if_faulted(self, what: str) -> None:
-        """Refuse what the shower's fault stops in the app (`fault_stops`)."""
-        if fault_stops(code := self.fault, what):
-            raise self._refuse("evocycle_fault", code=str(code))
+    def _refuse_if_faulted(self, what: str, *states: dict[str, Any]) -> None:
+        """Refuse what a fault in any of ``states`` stops in the app (`fault_stops`)."""
+        for state in states:
+            if fault_stops(code := fault(state), what):
+                raise self._refuse("evocycle_fault", code=str(code))
 
     async def _async_send(self, command: str, body: dict[str, Any]) -> None:
         await self.async_command(
             self.device.async_command(command, body), EVOCYCLE_OFFLINE
         )
 
-    async def _async_running(self, kinds: dict[str, int]) -> str | None:
-        """Which of ``kinds`` runs, for a stop. Read again when the state says none
-        does: the stop is what matters if a message was missed."""
-        if self.activity not in kinds:
-            await self.async_refresh()
-        running = self.activity
-        return running if running in kinds else None
+    async def _async_live_state(self) -> dict[str, Any]:
+        """The state read now, for a start or a stop, since a message may have been missed.
+
+        Not kept: Kohler's copy can lag a message (`platform.md` §2.1), and must not
+        replace what a newer one said. A read that fails refuses the command.
+        """
+        try:
+            with self.account.command_errors(EVOCYCLE_OFFLINE):
+                reply = await self.device.async_get_state()
+        except HomeAssistantError as err:
+            raise self._refuse("update_failed", error=str(err)) from err
+        return _mapping(reply.get("state"))
+
+    async def _async_running(
+        self, kinds: dict[str, int]
+    ) -> tuple[str, dict[str, Any]] | None:
+        """Which of ``kinds`` runs, for a stop, and the state that says so. Read again
+        when the state says none does: the stop is what matters if a message was missed,
+        and a read that fails is refused rather than taken as nothing to stop.
+        """
+        state = self.state
+        if activity(state) not in kinds:
+            state = await self._async_live_state()
+        running = activity(state)
+        return (running, state) if running in kinds else None
 
     async def async_set_shower(self, mode: str | None) -> None:
         """Start the shower in one mode, or stop it (``None``), as the app's cards do.
 
         A start carries that mode's temperature and flow from the state, else the stored
         defaults; with neither it is refused rather than sent as 0, as the app would.
-        Choosing the mode that runs already does nothing.
+        Choosing the mode that runs already does nothing. Whether a clean or a fault
+        stops a start is asked of the state as held and as read now: each can miss what
+        the other shows.
         """
         if mode is None:
-            if (running := await self._async_running(MODES)) is None:
+            if (found := await self._async_running(MODES)) is None:
                 return
-            block = shower(self.state, running)
+            running, state = found
+            block = shower(state, running)
             await self._async_send(
                 "shower",
                 {
@@ -262,13 +286,14 @@ class EvoCycleCoordinator(ProductCoordinator):
                 },
             )
             return
-        running = self.activity
-        if mode == running:
+        live = await self._async_live_state()
+        if mode == activity(live):
             return
-        if running in CLEANS or running == "cancelling":
+        states = (self.state, live)
+        if any(activity(state) in (*CLEANS, "cancelling") for state in states):
             raise self._refuse("evocycle_cleaning")
-        self._refuse_if_faulted(mode)
-        block = shower(self.state, mode)
+        self._refuse_if_faulted(mode, *states)
+        block = shower(live, mode)
         defaults = self.shower_configuration
         temperature = _whole(block.get("temperature")) or _whole(
             defaults.get("defaultTemperature")
@@ -290,18 +315,21 @@ class EvoCycleCoordinator(ProductCoordinator):
         """Start a Rapid or Deep ozone clean, or stop the one running (``None``).
 
         ⚠️ Ozone runs through the shower: a clean never starts while it runs, or during
-        another clean or a fault.
+        another clean or a fault, by the state as held or as read now. A missed message
+        leaves the one stale, and Kohler's copy can lag a message.
         """
         if kind is None:
-            if (running := await self._async_running(CLEANS)) is None:
+            if (found := await self._async_running(CLEANS)) is None:
                 return
             await self._async_send(
-                "clean", {"cleanOn": 0, "cleanMode": CLEANS[running]}
+                "clean", {"cleanOn": 0, "cleanMode": CLEANS[found[0]]}
             )
             return
-        if self.activity is not None:
+        live = await self._async_live_state()
+        states = (self.state, live)
+        if any(activity(state) is not None for state in states):
             raise self._refuse("evocycle_running")
-        self._refuse_if_faulted(kind)
+        self._refuse_if_faulted(kind, *states)
         await self._async_send("clean", {"cleanOn": 1, "cleanMode": CLEANS[kind]})
 
     async def _async_fresh(self) -> dict[str, Any]:

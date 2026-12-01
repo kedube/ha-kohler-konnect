@@ -9,6 +9,9 @@ on:
 
 permissions: {}
 
+# The two validators follow their default branches, as HACS and Home Assistant ask: they
+# check against rules that change, which is what the nightly run is for. Neither job has
+# permissions or secrets to expose.
 jobs:
   hacs:
     name: HACS

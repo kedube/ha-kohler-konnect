@@ -314,3 +314,107 @@ describe("the Smart Fan's settings", () => {
     expect(text).toContain("Low");
   });
 });
+
+describe("a valve's settings while water runs", () => {
+  const STATUS = "sensor.shower_status";
+  const MAX = "number.shower_max_temperature";
+  const DURATION = "select.shower_max_duration";
+
+  async function settings() {
+    await import("../src/views/settings");
+    const calls: [string, string, Record<string, unknown>][] = [];
+    let answer: (yes: boolean) => void = () => {};
+    const confirm = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    const view = document.createElement("kkp-settings") as KkpGeneric;
+    const states = (status: string) => ({
+      states: {
+        [STATUS]: entity(STATUS, status, {}),
+        [MAX]: entity(MAX, "110", { min: 80, max: 120, step: 1, unit_of_measurement: "°F" }),
+        [DURATION]: entity(DURATION, "15", { options: ["5", "15", "30"] }),
+      },
+    }) as unknown as HomeAssistant;
+    view.hass = states("Idle");
+    view.device = {
+      id: "dev_valve",
+      entry_id: "entry",
+      kind: "valve",
+      name: "Shower",
+      area: null,
+      model: "K-28212",
+      model_name: null,
+      units: { temperature: "°F", volume: "gal" },
+      zones: [],
+      capabilities: {},
+      roles: { status: STATUS, max_temperature: MAX, max_duration: DURATION },
+      disabled_roles: {},
+      untested: [],
+    } as unknown as DeviceDescriptor;
+    view.ctx = {
+      api: {
+        service: async (domain: string, service: string, data: Record<string, unknown>) => {
+          calls.push([domain, service, data]);
+        },
+        queue: () => ({ enqueue: (_key: string, run: () => Promise<unknown>) => run() }),
+      },
+      admin: false,
+      wide: false,
+      navigate: () => {},
+      toast: vi.fn(),
+      confirm,
+    } as unknown as PanelContext;
+    document.body.append(view);
+    await view.updateComplete;
+    const root = view.shadowRoot!;
+    const water = async (status: string) => {
+      view.hass = states(status);
+      await settle(view);
+    };
+    const open = async (key: string) => {
+      root.querySelector<HTMLElement>(`[data-key="${key}"]`)!.click();
+      await view.updateComplete;
+    };
+    return { view, root, calls, confirm, answer: (yes: boolean) => answer(yes), water, open };
+  }
+
+  it("takes an open choice away when the water starts", async () => {
+    const { root, calls, water, open } = await settings();
+    await open("max_duration");
+    expect(root.querySelector('[role="radiogroup"]')).not.toBeNull();
+
+    await water("Water Running");
+    expect(root.querySelector('[role="radiogroup"]')).toBeNull();
+    const row = root.querySelector<HTMLButtonElement>('[data-key="max_duration"]')!;
+    expect([row.disabled, row.getAttribute("aria-expanded")]).toEqual([true, "false"]);
+    expect(calls).toEqual([]);
+  });
+
+  it("takes an open slider and its Save away when the water starts", async () => {
+    const { view, root, water, open } = await settings();
+    await open("max_temperature");
+    root.querySelector("kkp-slider")!.dispatchEvent(new CustomEvent("change", { detail: 100 }));
+    await view.updateComplete;
+    expect(root.querySelector(".editor-actions")).not.toBeNull();
+
+    await water("Warming Up");
+    expect(root.querySelector(".editor-actions")).toBeNull();
+    expect(root.querySelector("kkp-slider")).toBeNull();
+  });
+
+  it("sends a raised limit once the scald warning is accepted, unless the water started meanwhile", async () => {
+    for (const status of ["Idle", "Water Running"]) {
+      document.body.replaceChildren();
+      const { view, root, calls, confirm, answer, water, open } = await settings();
+      await open("max_temperature");
+      root.querySelector("kkp-slider")!.dispatchEvent(new CustomEvent("change", { detail: 116 }));
+      await view.updateComplete;
+      root.querySelector<HTMLElement>(".editor-actions .filled")!.click();
+      await settle(view);
+      expect(confirm).toHaveBeenCalledTimes(1);
+
+      await water(status);
+      answer(true);
+      await settle(view);
+      expect(calls).toEqual(status === "Idle" ? [["number", "set_value", { entity_id: MAX, value: 116 }]] : []);
+    }
+  });
+});

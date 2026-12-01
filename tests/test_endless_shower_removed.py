@@ -72,6 +72,7 @@ def test_the_zone_clock_times_the_zone_not_the_outlet(monkeypatch):
     monkeypatch.setattr(zone_clock.time, "monotonic", lambda: now[0])
     clock = zone_clock.ZoneClock()
 
+    clock.update({1: False, 2: False})
     clock.update({1: True, 2: False})
     now[0] = 160.0
     # Same zone, still running — an outlet change does not restart the valve's timer.
@@ -87,6 +88,28 @@ def test_the_zone_clock_times_the_zone_not_the_outlet(monkeypatch):
     assert clock.flowing_for(1) is None
 
 
+def test_a_zone_first_seen_running_is_not_timed(monkeypatch):
+    """Its start was not seen, so it reads None until it stops and starts again."""
+    from custom_components.kohler_konnect.konnect import zone_clock
+
+    now = [100.0]
+    monkeypatch.setattr(zone_clock.time, "monotonic", lambda: now[0])
+    clock = zone_clock.ZoneClock()
+    clock.update({1: False})
+    clock.update({1: True})
+    now[0] = 900.0
+    # A reconnect mid-shower: the valve is still running, from 800 s ago.
+    clock.forget()
+    clock.update({1: True})
+    now[0] = 990.0
+    assert clock.flowing_for(1) is None
+
+    clock.update({1: False})
+    clock.update({1: True})
+    now[0] = 1000.0
+    assert clock.flowing_for(1) == 10.0
+
+
 def test_a_paused_zone_is_not_running():
     from custom_components.kohler_konnect.coordinator import Valve
     from custom_components.kohler_konnect.konnect.zone_clock import ZoneClock
@@ -100,6 +123,7 @@ def test_a_paused_zone_is_not_running():
         model=SimpleNamespace(zones=(1, 2)),
         _zone_clock=ZoneClock(),
     )
+    holder._zone_clock.update({1: False, 2: False})
     Valve._update_zone_clock(holder)
     assert holder._zone_clock.flowing_for(1) is None
     assert holder._zone_clock.flowing_for(2) is not None

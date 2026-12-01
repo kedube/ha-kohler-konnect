@@ -155,6 +155,12 @@ class FakeState:
     def zone_flow_limits(self, zone: int) -> tuple[int, int]:
         return 16, 200
 
+    def zone_scald_limit(self, zone: int) -> int | None:
+        # The real rule, over this fake's own model and outlet records.
+        from custom_components.kohler_konnect.konnect.state import GcsState
+
+        return GcsState.zone_scald_limit(self, zone)
+
     def selectable_presets(self, hidden=()) -> list:
         return []
 

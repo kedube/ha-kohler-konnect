@@ -374,12 +374,12 @@ zone 2:
 | `Duration Used This Week` | sensor | How long the water ran over the last seven days, today included, in minutes. A rolling window like `Water Used This Week`, with the same `per_day` breakdown |
 | `Duration Used This Month` | sensor | How long the water ran this calendar month, in minutes, kept current after each shower. Carries every month returned as a `history` attribute |
 | `Duration Used This Year` | sensor | How long the water ran this calendar year, in minutes, counted month by month as `Water Used This Year` is. Reads unknown while Kohler's monthly history can't be read, and `0.0` on January 1 until the year's first shower |
-| `Shower on` | switch | Turns the shower on or off. On runs **the valve's own default shower**, the way Simple Start in the Konnect app does: it opens the default outlets at the default temperature and flow stored on the valve, so you change them in the Konnect app, not here. It never changes any setting on the valve, and only `Max Shower Duration` ends that shower. If the valve hasn't reported its defaults yet, it says so and sends nothing. Off closes every outlet in both zones, and goes first: shower commands asked for before it and not yet sent — outlet, temperature and flow changes, favorites, experiences, `custom_shower` and `send_valve_hex` — are dropped, with the message "superseded by a Stop". `Off` on `Favorite` does the same |
+| `Shower on` | switch | Turns the shower on or off. On runs **the valve's own default shower**, the way Simple Start in the Konnect app does: it opens the default outlets at the default temperature and flow stored on the valve, so you change them in the Konnect app, not here. It never changes any setting on the valve, and only `Max Shower Duration` ends that shower. If the valve hasn't reported its defaults yet, it says so and sends nothing. If they would run a zone above its `Max Temperature` — a default saved before the limit was lowered — it refuses and says so: the Konnect app updates them when you change its default temperature, which `Default Temperature` here does not. Off closes every outlet in both zones, and goes first: shower commands asked for before it and not yet sent — outlet, temperature and flow changes, favorites, experiences, `custom_shower` and `send_valve_hex` — are dropped, with the message "superseded by a Stop". `Off` on `Favorite` does the same |
 | `Rainhead`, `Showerhead`, `Handshower`, `Tub Filler`, `Body Sprays`, `Foot Sprays`… | switch | One per outlet, named after the fixture the valve reports. See **Outlet names** below |
-| `Temperature` | number | Setpoint for that zone, in your account's unit — the Konnect app's slider: **Cold**, then 59 °F up to the valve's current `Max Temperature`, in whole degrees that never go above it (a 47.7 °C limit tops out at 47 °C). The bottom step (58 °F / 14 °C) is **Cold**: the valve stops mixing in hot water, as the app's `COLD` stop does, and the `cold` attribute reads true. `Temperature 1` / `Temperature 2` on a two-zone valve |
+| `Temperature` | number | Setpoint for that zone, in your account's unit — the Konnect app's slider: **Cold**, then 59 °F up to the valve's current `Max Temperature`, in whole degrees that never go above it (a 47.7 °C limit tops out at 47 °C). If `Max Temperature` is lowered while water runs, the next outlet, temperature or flow change sends the shower at the new limit. The bottom step (58 °F / 14 °C) is **Cold**: the valve stops mixing in hot water, as the app's `COLD` stop does, and the `cold` attribute reads true. `Temperature 1` / `Temperature 2` on a two-zone valve |
 | `Flow` | number | Flow as a percentage, bounded by the limits the valve itself reports. `Flow 1` / `Flow 2` on a two-zone valve. See **Flow** below |
-| `Favorite` | select | Presets **stored on the valve**, added in the Konnect app or at the first-generation touchscreen. A bath-fill preset, which fills the tub to a stored amount, starts like any other; `bath_fill_litres` lists them with their fill amounts |
-| `Bath Filling` | binary sensor | A bath-fill preset is filling the tub, as the app shows "Bathfill is running". Only on a valve with a tub filler |
+| `Favorite` | select | Presets **stored on the valve**, added in the Konnect app or at the first-generation touchscreen. A bath-fill preset, which fills the tub to a stored amount, starts like any other; `bath_fill_litres` lists them with their fill amounts. One saved hotter than a zone's current `Max Temperature` is refused |
+| `Bath Filling` | binary sensor | A bath-fill preset is filling the tub, as the app shows "Bathfill is running". Only on a valve with a tub filler; unavailable while the valve's outlet records are unread |
 | `Experience` | select | The valve's stored **experiences** (Wake Up, Cool Down…), added in the Konnect app. Started with the same command the app uses; see [Favorites and presets](#favorites-and-presets) |
 | `Warmup` | select | Off / All Outlets / Started Outlets. See [Warmup](#warmup) |
 | `System Status` | sensor | `Water Running`, `Paused`, `Warming Up`, `Idle`. Whole-valve: warm-up and pause are system-level, not per-zone. Carries `seconds_remaining` — how long before the valve's run-time limit closes the water |
@@ -415,7 +415,7 @@ Configuration entities — they report what the valve holds **and change it**.
 
 | Entity | Kind | Range |
 |---|---|---|
-| `Max Temperature` | number | 🚨 The **scald limit**, 92-118 °F (33-47 °C) — the app's own range |
+| `Max Temperature` | number | 🚨 The **scald limit**, 92-118 °F (33-47 °C) — the app's own range. Shown as the highest whole degree within it, as the `Temperature` slider tops out; if a change reached only some outlets, the lowest, which every command keeps to |
 | `Default Temperature` | number | Where a shower starts, 59-118 °F (15-47 °C). Setting it **above the valve's current `Max Temperature` fails** with a message naming both numbers — a shower cannot start hotter than the scald limit. The limit in force is published as `scald_limit` |
 | `Max Shower Duration` | select | 15 / 20 / 25 / 30 / 45 / 60 minutes — the app's six options, not a free range |
 
@@ -944,7 +944,8 @@ What it does:
   `Max Temperature` allows.
 * **It keeps to the scald limit.** A temperature above the zone's `Max Temperature` is
   refused, with a message naming the limit, just as the `Temperature` control stops at it.
-  Until the valve has reported its limit, the form's 118 °F (47 °C) top applies.
+  Until the valve has reported its limit, the form's 118 °F (47 °C) top applies. A flow
+  below a zone's minimum is refused the same way, as its [Flow](#flow) number refuses it.
 * **It fires once.** A second command during the valve's warm-up hijacks the warm-up onto the
   outlets you wrote, so this action never sends a second command on its own.
 * **Flow** is under *Advanced* and defaults to full flow: this action states the whole
@@ -1000,8 +1001,12 @@ Both fields accept 8 or 16 hex characters. On a single-zone valve the Zone 2 fie
 from the UI form automatically. See [`gcs/valve_hex.md`](gcs/valve_hex.md) for the full byte
 layout.
 
-A word that sets its zone above that zone's `Max Temperature` is refused, as is any word
-above 48.8 °C; nothing is sent. A zone 2 left out is re-sent as the valve has it, unchecked.
+A word that opens its zone above that zone's `Max Temperature` is refused, as is any word
+above 48.8 °C; nothing is sent. A word that opens no outlet — a stop — is never refused for
+its temperature. A zone 2 left out, or all zeroes, is re-sent as the valve has it, held to
+zone 2's `Max Temperature`. The read-only status bits a copied code can carry (at
+temperature, at flow) are cleared before sending; bit `0x80` of the last byte is sent as
+given, and means *skip warm-up* when sent.
 
 > ⚠️ **This can start water.** It writes directly to the valve with none of the other
 > guards the switches apply.

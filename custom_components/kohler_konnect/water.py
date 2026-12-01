@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -45,6 +46,30 @@ def published(raw: float, figure: str, metric: bool) -> float:
     else:
         value = raw / 60
     return round(value, 1)
+
+
+def usage_days() -> tuple[date, date]:
+    """Today for the usage reads: the local date, and the last date a read asks for.
+
+    The last is the later of the local and UTC dates: on accounts whose daily buckets carry
+    UTC dates, a US evening's water is filed under tomorrow's, which `DailyWaterUsage`
+    reads as today's. Either one changing is a new day for the reads.
+    """
+    local = dt_util.now().date()
+    return local, max(local, datetime.now(UTC).date())
+
+
+def usage_window(days_back: int) -> tuple[str, str]:
+    """`FromDate` and `ToDate` for a usage read covering ``days_back`` days up to today.
+
+    It ends on the later of the local and UTC dates (`usage_days`) and starts from the
+    earlier, so it only ever grows: east of UTC, the UTC date is still yesterday after
+    local midnight.
+    """
+    local = dt_util.now().date()
+    utc = datetime.now(UTC).date()
+    start = min(local, utc) - timedelta(days=days_back)
+    return start.isoformat(), max(local, utc).isoformat()
 
 
 def _usage_bucket_date(interval: object) -> date | None:
@@ -168,13 +193,13 @@ def _daily_spans_the_year(usage_daily: dict[str, Any] | None, this_month: str) -
 
 @dataclass(frozen=True)
 class _Borrowed(ExtraStoredData):
-    """What a `Used Today` sensor reported out of tomorrow's UTC bucket, over a restart.
+    """What a total for today reported out of tomorrow's UTC bucket, over a restart.
 
-    See `DailyWaterUsage._rendered`. Home Assistant's restore-state store writes it when
-    the entity is removed for a reload, at shutdown, and every fifteen minutes.
+    See `BorrowsTomorrow`. Home Assistant's restore-state store writes it when the entity
+    is removed for a reload, at shutdown, and every fifteen minutes.
 
-    `litres` is in the sensor's wire unit, so seconds for a duration total. The stored key
-    keeps its name so saved records still load.
+    `litres` is in the sensor's wire unit, so seconds for a duration total and a count for
+    a toilet's. The stored key keeps its name so saved records still load.
     """
 
     day: date
@@ -447,15 +472,98 @@ class YearlyWaterUsage(WaterUsage):
         return self._rendered()[1]
 
 
-class DailyWaterUsage(WaterUsage, RestoreEntity):
+class BorrowsTomorrow(RestoreEntity):
+    """A total for today that reads tomorrow's bucket while today's own is empty.
+
+    Some accounts appear to label daily buckets by UTC date, which in US evenings puts
+    local "today" under tomorrow's date. So when today's own bucket is empty, today reads
+    that one instead (`_today`). Shared by `DailyWaterUsage` and the toilet's daily counts.
+
+    ⚠️ What today borrowed must not be counted again tomorrow: after local midnight that
+    bucket is today, under a new `last_reset`, and statistics count a new period's first
+    value in full. `_borrowed` records how much today reported, and tomorrow reads only
+    the rest, across restarts too (`extra_restore_state_data`, `async_added_to_hass`).
+    Only a crash before the restore-state store's next fifteen-minute write can lose it.
+    """
+
+    #: The bucket today last read under the UTC fallback, and the figure it reported
+    #: from it.
+    _borrowed: tuple[date, float] | None = None
+
+    @property
+    def _pays_back(self) -> bool:
+        """Whether this total keeps what it borrowed for tomorrow to leave out."""
+        return True
+
+    def _borrow_restored(self) -> None:
+        """Drop anything rendered before `async_added_to_hass` took back a borrow."""
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData | None:
+        """What today borrowed, for the restore-state store to keep."""
+        borrowed = self._borrowed if self._pays_back else None
+        return None if borrowed is None else _Borrowed(*borrowed)
+
+    async def async_added_to_hass(self) -> None:
+        """Take back a borrow from before a restart or reload, while it is still owed.
+
+        Runs before the first state write, so the first figure already leaves out what
+        yesterday reported. Owed while its bucket is today's or tomorrow's.
+        """
+        await super().async_added_to_hass()
+        if not self._pays_back or self._borrowed is not None:
+            return
+        last = await self.async_get_last_extra_data()
+        stored = None if last is None else _Borrowed.from_dict(last.as_dict())
+        if stored is not None and stored.day >= dt_util.now().date():
+            self._borrowed = (stored.day, stored.litres)
+            self._borrow_restored()
+
+    def _today(
+        self, figures: Mapping[date, float], local_today: date, utc_today: date
+    ) -> tuple[date, float | None, float]:
+        """Today's bucket, its figure less what yesterday already reported of it (None
+        if there is no bucket), and how much that was.
+
+        ``figures`` is each bucket's figure by its date. Records the borrow, if this total
+        pays back.
+        """
+        borrowed = self._borrowed if self._pays_back else None
+        if borrowed is not None and borrowed[0] < local_today:
+            # Its day has come and gone; there is nothing left to subtract from.
+            borrowed = None
+        bucket, value, counted = local_today, figures.get(local_today), 0.0
+        if borrowed is not None and borrowed[0] == local_today and value is not None:
+            counted = min(borrowed[1], value)
+            value -= counted
+        if (
+            utc_today > local_today
+            # Today's own bucket, before any pay-back: borrowing again once a pay-back
+            # has emptied it would drop the record of what was paid.
+            and not figures.get(local_today)
+            and figures.get(utc_today, 0.0) > 0
+        ):
+            bucket, value, counted = utc_today, figures[utc_today], 0.0
+            borrowed = (utc_today, value)
+        elif borrowed is not None and borrowed[0] > local_today:
+            # Today stopped borrowing — its own bucket filled in — so the figure it
+            # reports no longer includes tomorrow's, and tomorrow owes nothing.
+            borrowed = None
+        if self._pays_back:
+            self._borrowed = borrowed
+        return bucket, value, counted
+
+
+class DailyWaterUsage(WaterUsage, BorrowsTomorrow):
     """Shared base for the day- and week-scoped water totals.
 
     Both sum trailing buckets of the `Interval=DAY` series. `DAY` is the only sub-monthly
     interval Kohler serves (`docs/protocol/platform.md` §6), so a week is seven daily
     buckets.
 
-    A `RestoreEntity` for `Water Used Today`'s sake: what it borrowed from tomorrow's
-    bucket must outlive a restart (see `_rendered`; the week keeps nothing).
+    Today is read under the UTC fallback (`BorrowsTomorrow`). Only `Water Used Today` pays
+    back what it borrowed: the rolling week reads the bucket again as it rolls, as a net
+    total should.
     """
 
     #: Trailing days to sum, counting today.
@@ -471,30 +579,13 @@ class DailyWaterUsage(WaterUsage, RestoreEntity):
     # Held payload compared with `is`, as on `MonthlyWaterUsage._cache_key`.
     _cache_key: tuple[Any, date, date] | None = None
     _cached: tuple[float | None, dict[str, Any]] = (None, {})
-    #: `Water Used Today` only: the bucket it last read under the UTC fallback in
-    #: `_rendered`, and the litres it reported from it. See there.
-    _borrowed: tuple[date, float] | None = None
 
     @property
-    def extra_restore_state_data(self) -> ExtraStoredData | None:
-        """What `Water Used Today` borrowed, for the restore-state store to keep."""
-        borrowed = self._borrowed if self._days == 1 else None
-        return None if borrowed is None else _Borrowed(*borrowed)
+    def _pays_back(self) -> bool:
+        return self._days == 1
 
-    async def async_added_to_hass(self) -> None:
-        """Take back a borrow from before a restart or reload, while it is still owed.
-
-        Runs before the first state write, so the first figure already leaves out what
-        yesterday reported. Owed while its bucket is today's or tomorrow's.
-        """
-        await super().async_added_to_hass()
-        if self._days != 1 or self._borrowed is not None:
-            return
-        last = await self.async_get_last_extra_data()
-        stored = None if last is None else _Borrowed.from_dict(last.as_dict())
-        if stored is not None and stored.day >= dt_util.now().date():
-            self._borrowed = (stored.day, stored.litres)
-            self._cache_key = None
+    def _borrow_restored(self) -> None:
+        self._cache_key = None
 
     def _rendered(self) -> tuple[float | None, dict[str, Any]]:
         """Sum the trailing `_days` buckets, cached on the payload's identity.
@@ -514,7 +605,7 @@ class DailyWaterUsage(WaterUsage, RestoreEntity):
             return self._cached
 
         # Local dates, not UTC: buckets are keyed by calendar date, and "today" is the
-        # user's. The UTC fallback below is the exception.
+        # user's. The UTC fallback (`_today`) is the exception.
         wanted = [local_today - timedelta(days=offset) for offset in range(self._days)]
 
         raw_total = 0.0
@@ -536,51 +627,15 @@ class DailyWaterUsage(WaterUsage, RestoreEntity):
             if starts_that_day is not None:
                 starts[bucket] = starts.get(bucket, 0) + starts_that_day
 
-        # Some accounts appear to label daily buckets by UTC date, which in US evenings puts
-        # local "today" under tomorrow's date. So when today's own bucket is empty, today
-        # reads that one instead.
-        #
-        # ⚠️ What today borrowed must not be counted again tomorrow: after local midnight
-        # that bucket is today, under a new `last_reset`, and statistics count a new
-        # period's first value in full. `_borrowed` records how much today reported, and
-        # tomorrow reads only the rest, across restarts too (`extra_restore_state_data`,
-        # `async_added_to_hass`). Only a crash before the restore-state store's next
-        # fifteen-minute write can lose it.
-        borrowed = self._borrowed if self._days == 1 else None
-        if borrowed is not None and borrowed[0] < local_today:
-            # Its day has come and gone; there is nothing left to subtract from.
-            self._borrowed = borrowed = None
         counted_already = 0.0
-
         turned_on: int | None = None
         for day in wanted:
-            bucket = day
-            value = figures.get(day)
-            if (
-                day == local_today
-                and borrowed is not None
-                and borrowed[0] == day
-                and value is not None
-            ):
-                counted_already = min(borrowed[1], value)
-                value -= counted_already
-            if (
-                day == local_today
-                and utc_today > local_today
-                # Today's own bucket, before any pay-back: borrowing again once a
-                # pay-back has emptied it would drop the record of what was paid.
-                and not figures.get(day)
-                and figures.get(utc_today, 0.0) > 0
-            ):
-                bucket = utc_today
-                value = figures[utc_today]
-                counted_already = 0.0
-                if self._days == 1:
-                    self._borrowed = (utc_today, value)
-            elif day == local_today and borrowed is not None and borrowed[0] > day:
-                # Today stopped borrowing — its own bucket filled in — so the figure it
-                # reports no longer includes tomorrow's water, and tomorrow owes nothing.
-                self._borrowed = None
+            if day == local_today:
+                bucket, value, counted_already = self._today(
+                    figures, local_today, utc_today
+                )
+            else:
+                bucket, value = day, figures.get(day)
             if value is None:
                 continue
             if bucket in starts:
