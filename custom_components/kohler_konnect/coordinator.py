@@ -4302,8 +4302,9 @@ class KohlerKonnectCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """Read the controller's active faults, for its Problem sensor.
 
         A failed read changes nothing: the client's `{}` is not "no faults", so only an
-        `errorDetails` list (empty when nothing is active) is an answer. A sign-in failure
-        is raised for the caller to report.
+        `errorDetails` list (empty when nothing is active) is an answer. Kohler's 404 is
+        one too: the client returns it as an empty list. A sign-in failure is raised for
+        the caller to report.
         """
         payload = await self.client.async_get_hub_active_errors(controller.device_id)
         details = payload.get("errorDetails") if isinstance(payload, dict) else None

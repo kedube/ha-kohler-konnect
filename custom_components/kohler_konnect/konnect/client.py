@@ -749,20 +749,34 @@ class KohlerClient:
             )
         )
 
-    async def async_get_hub_active_errors(self, device_id: str) -> dict[str, Any]:
-        """The controller's currently active faults, as ``errorDetails[]``.
+    async def _async_get_faults(self, path: str, name: str) -> dict[str, Any]:
+        """A device's faults, as Kohler sent them (``errorDetails[]``).
 
-        Returns ``{}`` rather than raising: this feeds a problem sensor's attributes and
-        must not fail a working setup.
+        A device with nothing logged answers 404, not an empty list
+        (`docs/protocol/platform.md` §8), so a 404 returns an empty ``errorDetails``.
+
+        Returns ``{}`` when the read fails; having no ``errorDetails``, that never passes
+        for "no faults". A sign-in failure (`AuthError`, `AuthUnavailable`) is raised, so
+        callers can tell it from both. ``name`` is the read's, for the debug log.
         """
         try:
-            payload = await self.async_request(
-                "GET", HUB_DIAGNOSTICS_ACTIVE.format(device_id=device_id)
-            )
+            payload = await self.async_request("GET", path)
         except KohlerError as err:
-            _LOGGER.debug("Could not read hub-diagnostics/active: %s", err)
+            if err.status == 404:
+                _LOGGER.debug("No faults in %s (HTTP 404)", name)
+                return {"errorDetails": []}
+            _LOGGER.debug("Could not read %s: %s", name, err)
             return {}
         return payload if isinstance(payload, dict) else {}
+
+    async def async_get_hub_active_errors(self, device_id: str) -> dict[str, Any]:
+        """The controller's currently active faults; see `_async_get_faults`.
+
+        That a controller answers 404 for none is inferred from the valve's fault log.
+        """
+        return await self._async_get_faults(
+            HUB_DIAGNOSTICS_ACTIVE.format(device_id=device_id), "hub-diagnostics/active"
+        )
 
     async def async_get_gcs_about(self, device_id: str) -> dict[str, Any]:
         """Per-part identity: gateway, valves and interfaces, with serials and models.
@@ -780,26 +794,10 @@ class KohlerClient:
         return payload if isinstance(payload, dict) else {}
 
     async def async_get_gcs_diagnostics(self, device_id: str) -> dict[str, Any]:
-        """The valve's fault log, as Kohler sent it (``errorDetails[]``).
-
-        A valve with nothing logged answers 404, not an empty list
-        (`docs/protocol/platform.md` §8), so a 404 returns an empty ``errorDetails``.
-
-        Returns ``{}`` when the read fails; having no ``errorDetails``, that never passes
-        for an empty log. A sign-in failure (`AuthError`, `AuthUnavailable`) is raised, so
-        callers can tell it from "no faults" and from a Kohler error.
-        """
-        try:
-            payload = await self.async_request(
-                "GET", GCS_DIAGNOSTICS.format(device_id=device_id)
-            )
-        except KohlerError as err:
-            if err.status == 404:
-                _LOGGER.debug("The valve's fault log is empty (HTTP 404)")
-                return {"errorDetails": []}
-            _LOGGER.debug("Could not read gcs-diagnostics: %s", err)
-            return {}
-        return payload if isinstance(payload, dict) else {}
+        """The valve's fault log, ended faults included; see `_async_get_faults`."""
+        return await self._async_get_faults(
+            GCS_DIAGNOSTICS.format(device_id=device_id), "gcs-diagnostics"
+        )
 
     async def async_clear_gcs_diagnostics(self, device_id: str) -> None:
         """Clear the valve's fault log (the app's Diagnostics → clear error log).

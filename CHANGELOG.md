@@ -13,6 +13,13 @@ are the bare version — `1.0`, never `v1.0`.
 
 ## Unreleased
 
+**Fixed**
+
+- **Anthem Plus: an active error that has ended now clears from `Problem`,** where Kohler
+  answers "not found" because no errors are left. This is the controller's side of the valve
+  fix in 2.09. It is based on how the valve behaves and hasn't been confirmed on a
+  controller. ([#3](https://github.com/kedube/ha-kohler-konnect/issues/3))
+
 ## 2.09 — 2026-12-25
 
 **Fixed**

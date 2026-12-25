@@ -584,6 +584,24 @@ async def test_a_failed_active_error_read_keeps_the_controllers_errors(
     assert state(hass, "binary_sensor.anthem_plus_problem") == "on"
 
 
+async def test_a_404_for_active_errors_clears_the_controllers_errors(
+    hass: HomeAssistant, shower_entry: MockConfigEntry, kohler: LifecycleKohler
+) -> None:
+    """Read as a valve's 404 for an empty fault log is: nothing is active."""
+    kohler.add_controller()
+    coordinator = await start(hass, shower_entry)
+    assert state(hass, "binary_sensor.anthem_plus_problem") == "on"
+
+    kohler.fail_every_time(
+        f"/hub-diagnostics/{MAIN}/active", (404, {"message": "Not Found"})
+    )
+    await coordinator.async_refresh_faults()
+    await hass.async_block_till_done()
+    problem = hass.states.get("binary_sensor.anthem_plus_problem")
+    assert problem.state == "off"
+    assert problem.attributes["active_errors"] == []
+
+
 # =========================================================================== #
 # 8. The stream-health sensor during a gap
 # =========================================================================== #

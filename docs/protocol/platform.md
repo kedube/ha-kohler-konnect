@@ -257,7 +257,7 @@ While installing:
 
 `GET` / `DELETE /devices/api/v1/device-management/<product>-diagnostics/{deviceId}` (`gcs`, `hub`, `evo`; plus `hub-diagnostics/{id}/active`) returns `{deviceId, id, sku, tenantId, errorDetails[]}` (app).
 
-**`gcs-diagnostics/{id}` answers 404 when the valve has nothing logged**, not an empty `errorDetails` (live: a valve whose log was cleared in the app, and one with no known fault; `{"detail": null, "error": null, "statusCode": 404, "message": "Not Found"}`). The integration reads that 404 as an empty log. What `hub-diagnostics/{id}/active` answers with no active faults has not been seen; a 404 there still counts as a failed read.
+**`gcs-diagnostics/{id}` answers 404 when the valve has nothing logged**, not an empty `errorDetails` (live: a valve whose log was cleared in the app, and one with no known fault; `{"detail": null, "error": null, "statusCode": 404, "message": "Not Found"}`). The integration reads that 404 as an empty log. It reads a 404 from `hub-diagnostics/{id}/active` as "no active faults" in the same way (inferred: that reply has not been captured, but the controller's favorites also answer 404 when there are none).
 
 Each `ErrorDetail` entry has:
 - `area`, `component`, `valveId`
