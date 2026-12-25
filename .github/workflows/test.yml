@@ -38,6 +38,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-test.txt "${{ matrix.harness }}"
 
+      # Home Assistant pins habluetooth in its own constraints file, which pip does not
+      # read. Unpinned, pip installs the newest, and one the harness was not written for
+      # fails every integration test at setup. Taken from the Home Assistant just installed,
+      # so it follows each release.
+      - name: Match Home Assistant's habluetooth
+        if: matrix.name == 'latest Home Assistant'
+        run: |
+          package=$(python -c "import homeassistant; print(homeassistant.__path__[0])")
+          pip install -c "$package/package_constraints.txt" habluetooth
+
       # The point of this job. `Validate` checks the manifest and the HACS layout — it
       # never imports a Python file, which is why a release once shipped with two entities
       # missing and CI stayed green. This imports every platform and constructs every
