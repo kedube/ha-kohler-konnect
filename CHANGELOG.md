@@ -13,6 +13,8 @@ are the bare version — `1.0`, never `v1.0`.
 
 ## Unreleased
 
+## 2.10 — 2026-12-25
+
 **Fixed**
 
 - **Anthem Plus: an active error that has ended now clears from `Problem`,** where Kohler
