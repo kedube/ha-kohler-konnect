@@ -13,6 +13,8 @@ are the bare version — `1.0`, never `v1.0`.
 
 ## Unreleased
 
+## 2.09 — 2026-12-25
+
 **Fixed**
 
 - **A valve fault cleared in the Kohler Konnect app now clears in Home Assistant.** `Problem`
