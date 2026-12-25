@@ -707,9 +707,10 @@ async def _async_add_fault_logs(
 
     ⚠️ A failed read is never reported as an empty log: only a reply carrying an
     `errorDetails` list becomes `fault_log`; anything else is `fault_log: None` with
-    `fault_log_error`, as `Valve.async_refresh_faults` treats it. An `AuthError` (which
-    the client does not catch) is recorded the same way, and the remaining valves are
-    not asked, since each would fail alike.
+    `fault_log_error`, as `Valve.async_refresh_faults` treats it. Kohler's 404 for a
+    valve with nothing logged is an empty log, which the client returns as such a list.
+    An `AuthError` (which the client does not catch) is recorded as a failure, and the
+    remaining valves are not asked, since each would fail alike.
 
     The singular `valve` block, when present, gets the log of the valve it describes.
     """

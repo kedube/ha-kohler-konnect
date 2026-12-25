@@ -13,6 +13,15 @@ are the bare version — `1.0`, never `v1.0`.
 
 ## Unreleased
 
+**Fixed**
+
+- **A valve fault cleared in the Kohler Konnect app now clears in Home Assistant.** `Problem`
+  kept listing it in `active_faults` until a restart or reload, because Kohler answers "not
+  found" for an empty fault log and that was taken for a failed read. It now clears at the
+  next read of the log: at startup, on a reconnect and twice a day. The diagnostics
+  download shows an empty log instead of a failed read.
+  ([#3](https://github.com/kedube/ha-kohler-konnect/issues/3))
+
 ## 2.08 — 2026-12-01
 
 **Fixed**

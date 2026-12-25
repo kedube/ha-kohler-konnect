@@ -782,6 +782,9 @@ class KohlerClient:
     async def async_get_gcs_diagnostics(self, device_id: str) -> dict[str, Any]:
         """The valve's fault log, as Kohler sent it (``errorDetails[]``).
 
+        A valve with nothing logged answers 404, not an empty list
+        (`docs/protocol/platform.md` §8), so a 404 returns an empty ``errorDetails``.
+
         Returns ``{}`` when the read fails; having no ``errorDetails``, that never passes
         for an empty log. A sign-in failure (`AuthError`, `AuthUnavailable`) is raised, so
         callers can tell it from "no faults" and from a Kohler error.
@@ -791,6 +794,9 @@ class KohlerClient:
                 "GET", GCS_DIAGNOSTICS.format(device_id=device_id)
             )
         except KohlerError as err:
+            if err.status == 404:
+                _LOGGER.debug("The valve's fault log is empty (HTTP 404)")
+                return {"errorDetails": []}
             _LOGGER.debug("Could not read gcs-diagnostics: %s", err)
             return {}
         return payload if isinstance(payload, dict) else {}

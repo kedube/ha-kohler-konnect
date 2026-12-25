@@ -2120,7 +2120,8 @@ class Valve:
         timestamp are copied; the log's `id`, `deviceId` and `details` can carry identity.
 
         A failed read changes nothing: the client's `{}` has no `errorDetails` list, which
-        is not "no faults". Nor does it fail the seed; the other reads report a dead sign-in.
+        is not "no faults". Kohler's 404 is: the client returns it as an empty list. Nor
+        does a failed read fail the seed; the other reads report a dead sign-in.
         """
         try:
             payload = await self.client.async_get_gcs_diagnostics(self.device_id)

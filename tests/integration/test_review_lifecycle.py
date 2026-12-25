@@ -101,8 +101,8 @@ class LifecycleKohler(ShowerKohler):
 
     def __init__(self, mocker: AiohttpClientMocker) -> None:
         super().__init__(mocker)
-        # `gcs-diagnostics` replies by device id; a device missing answers 404, which the
-        # client turns into `{}`.
+        # `gcs-diagnostics` replies by device id; a device missing answers 404, as Kohler
+        # does for a valve with nothing logged.
         self.gcs_faults: dict[str, Any] = {}
         # `about` replies by device id; missing answers 404, which reads as `{}`.
         self.about: dict[str, Any] = {}
@@ -764,6 +764,26 @@ async def test_a_fault_that_clears_turns_the_sensor_off_on_the_next_seed(
     kohler.gcs_faults[LEFT] = fault_log({**OWNER_FAULT, "isActive": False})
     await reconnect(hass, coordinator)
     assert state(hass, "binary_sensor.anthem_valve_problem") == "off"
+
+
+async def test_a_log_cleared_in_the_app_turns_the_sensor_off_on_the_next_read(
+    hass: HomeAssistant, shower_entry: MockConfigEntry, kohler: LifecycleKohler
+) -> None:
+    """Kohler answers 404 for a cleared log, which was taken for a failed read."""
+    kohler.gcs_faults[LEFT] = fault_log(OWNER_FAULT)
+    coordinator = await start(hass, shower_entry)
+    assert state(hass, "binary_sensor.anthem_valve_problem") == "on"
+
+    del kohler.gcs_faults[LEFT]
+    await coordinator.async_refresh_faults()
+    await hass.async_block_till_done()
+    problem = hass.states.get("binary_sensor.anthem_valve_problem")
+    assert problem.state == "off"
+    assert problem.attributes["active_faults"] == []
+
+    report = await diagnostics.async_get_config_entry_diagnostics(hass, shower_entry)
+    assert report["valve"]["fault_log"] == []
+    assert "fault_log_error" not in report["valve"]
 
 
 # =========================================================================== #

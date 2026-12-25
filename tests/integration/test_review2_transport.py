@@ -663,3 +663,34 @@ async def test_the_fault_log_is_the_reply_as_sent_or_empty_when_the_read_fails(
     kohler.fail_api(f"/gcs-diagnostics/{VALVE_ID}", (200, log), (503, {"message": "x"}))
     assert await client.async_get_gcs_diagnostics(VALVE_ID) == log
     assert await client.async_get_gcs_diagnostics(VALVE_ID) == {}
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        (
+            (
+                404,
+                {
+                    "detail": None,
+                    "error": None,
+                    "statusCode": 404,
+                    "message": "Not Found",
+                },
+            ),
+            {"errorDetails": []},
+        ),
+        ((400, {"message": "x"}), {}),
+        ((403, {"message": "x"}), {}),
+        ((429, {"message": "x"}), {}),
+    ],
+    ids=["404", "400", "403", "429"],
+)
+async def test_only_a_404_reads_as_an_empty_fault_log(
+    hass: HomeAssistant, kohler: FakeKohler, reply: tuple, expected: dict
+) -> None:
+    """Kohler's answer, as captured, for a valve with nothing logged."""
+    session = async_get_clientsession(hass)
+    client = KohlerClient(session, KohlerAuth(session, "refresh-0"))
+    kohler.fail_api(f"/gcs-diagnostics/{VALVE_ID}", reply)
+    assert await client.async_get_gcs_diagnostics(VALVE_ID) == expected
